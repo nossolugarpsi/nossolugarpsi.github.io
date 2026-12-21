@@ -255,7 +255,7 @@ const optsSocias=(vazio)=>[...(vazio?[['',vazio]]:[]),...socias().map(s=>s.nome)
 let modoSub='';
 async function syncSubAcesso(id,o,antes){const novo=(o&&!o.encerrada&&(o.email||'').trim().toLowerCase())||'';const velho=((antes&&antes.email)||'').trim().toLowerCase();
   if(velho&&velho!==novo)await del('subAcesso',velho);
-  if(novo){const sn=(((cfg().salas||[]).find(x=>x.id===o.sala)||{}).nome)||'';await put('subAcesso',novo,{subId:id,socia:o.socia||'',nome:o.nome||'',sala:o.sala||'',salaNome:sn,salas:(cfg().salas||[]).map(x=>({id:x.id,nome:x.nome,resp:x.resp||''})),inicio:cfg().inicio||''})}}
+  if(novo){const sn=(((cfg().salas||[]).find(x=>x.id===o.sala)||{}).nome)||'';await put('subAcesso',novo,{subId:id,socia:o.socia||'',nome:o.nome||'',sala:o.sala||'',salaNome:sn,salas:(cfg().salas||[]).map(x=>({id:x.id,nome:x.nome,resp:x.resp||''})),inicio:inicioCasa()||''})}}
 async function subLimpa(id){for(const r of subHoras(id))await del('reservas',r.id);for(const p of S.pedidos.filter(p=>p.sub===id))await del('pedidosSub',p.id);for(const e of S.espera.filter(e=>e.sub===id))await del('esperaSub',e.id);for(const a of S.avulsas.filter(a=>a.sub===id&&(a.data||'')>=todayISO))await del('avulsas',a.id)}
 function subVis(){return S.sublocs.filter(x=>isAdmin||x.socia===me)}
 function subHoras(id){return S.reservas.filter(r=>r.sub===id)}
@@ -362,7 +362,7 @@ function render(){
   else{const ls=linkedSocia();me=ls?ls.nome:'';$('#mebox').innerHTML=(me?`<span class="row" style="gap:8px">${av(me,30)}<b style="color:var(--ink)">${esc(me)}</b></span>`:'')+(fbUser?'<button class="lnk" data-act="sair">Sair</button>':'')}
   const ini=iniMes(),pess=finPessoal();
   // ao entrar em Minhas finanças com o mês puxado para o início da casa, volta para o mês de hoje
-  if(pess&&!mesPessoal&&cfg().inicio&&mes===cfg().inicio&&todayISO.slice(0,7)<mes)mes=todayISO.slice(0,7);mesPessoal=pess;
+  if(pess&&!mesPessoal&&inicioCasa()&&mes===inicioCasa()&&todayISO.slice(0,7)<mes)mes=todayISO.slice(0,7);mesPessoal=pess;
   if(ini){if(mes<ini){mes=ini;subChk()}const qi=qKey(parseD(ini+'-01'));if(tri<qi)tri=qi}
   const r=route();
   document.querySelectorAll('.nl').forEach(a=>{const v=a.getAttribute('href').slice(1);a.hidden=!pode(v);a.classList.toggle('on',v===r)});document.querySelectorAll('.grpw').forEach(g=>g.hidden=![...g.querySelectorAll('.nl')].some(a=>!a.hidden));document.body.classList.remove('semmais');
@@ -414,7 +414,9 @@ function inicio(){
   </div>`;
 }
 // o início do sistema da casa (config/geral.inicio) não vale para Minhas finanças: a área pessoal pode ir a meses anteriores
-const finPessoal=()=>location.hash==='#meufin'||(subMode&&subTab==='fin'),iniMes=()=>finPessoal()?'':cfg().inicio||'';let mesPessoal=false;
+// a casa começou a usar o sistema em dezembro de 2026: mesmo que config/geral.inicio diga um mês depois, tudo abre a partir de dezembro
+const INICIO_MAX='2026-12',inicioCasa=()=>{const i=cfg().inicio||'';return i&&i>INICIO_MAX?INICIO_MAX:i};
+const finPessoal=()=>location.hash==='#meufin'||(subMode&&subTab==='fin'),iniMes=()=>finPessoal()?'':inicioCasa()||'';let mesPessoal=false;
 function mnav(){return `<div class="mnav"><button data-mes="-1" aria-label="Mês anterior"${iniMes()&&mes<=iniMes()?' disabled style="opacity:.35"':''}>‹</button><b>${mesNome(mes)}</b><button data-mes="1" aria-label="Próximo mês">›</button></div>`}
 
 const mdiff=(a,b)=>{const [y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return (y2-y1)*12+m2-m1};
@@ -490,7 +492,7 @@ function conflitoAvulsa(o,ignora){
   return '';
 }
 function caixaAno(ano){
-  const ini=cfg().inicio||'0000-00';const rows=[];let acum=0;
+  const ini=inicioCasa()||'0000-00';const rows=[];let acum=0;
   for(let m=1;m<=12;m++){const k=`${ano}-${pad(m)}`;if(k<ini||k>mes)continue;
     const rec=((S.cotAll[k]||{}).rec)||{};
     const cot=socias().reduce((a,x)=>{const c=cotaDe(x,k);return a+(c&&rec[x.id]?c.total:0)},0);
@@ -654,7 +656,7 @@ function atividades(){
   const at=(S.dels[tri]||{}).atrib||{};
   const minhas=ativs().filter(a=>respAt(a.id,tri)===me);
   const carga={};ativs().forEach(a=>{const n=respAt(a.id,tri);if(n)carga[n]=(carga[n]||0)+1});
-  return `<div class="row sp" style="margin-bottom:6px"><h2>Atividades</h2><div class="mnav"><button data-tri="-1" aria-label="Trimestre anterior"${cfg().inicio&&tri<=qKey(parseD(cfg().inicio+'-01'))?' disabled style="opacity:.35"':''}>‹</button><b>${qNome(tri)}</b><button data-tri="1" aria-label="Próximo trimestre">›</button></div></div>
+  return `<div class="row sp" style="margin-bottom:6px"><h2>Atividades</h2><div class="mnav"><button data-tri="-1" aria-label="Trimestre anterior"${inicioCasa()&&tri<=qKey(parseD(inicioCasa()+'-01'))?' disabled style="opacity:.35"':''}>‹</button><b>${qNome(tri)}</b><button data-tri="1" aria-label="Próximo trimestre">›</button></div></div>
   <p class="lead">${isAdmin?'Escolha quem cuida de cada atividade neste trimestre. Cada mudança é salva na hora.':'Quem cuida de cada atividade neste trimestre, definido pela administradora.'} <span class="soft">(${qMeses(tri)})</span></p>
   <div class="g2">
     <section class="card">${ativs().length?`<table class="deleg"><thead><tr><th>Atividade</th><th>Responsável</th></tr></thead><tbody>${ativs().map(a=>`<tr><td><b style="font-weight:500">${esc(a.nome)}</b></td><td>${isAdmin?`<select data-deleg="${esc(a.id)}" aria-label="Responsável por ${esc(a.nome)}"><option value="">sem responsável</option>${socias().map(x=>`<option value="${esc(x.id)}"${at[a.id]===x.id?' selected':''}>${esc(x.nome)}</option>`).join('')}</select>`:(respAt(a.id,tri)?`<span class="row" style="gap:6px">${av(respAt(a.id,tri))}${esc(respAt(a.id,tri))}</span>`:'<span class="soft">sem responsável</span>')}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">Nenhuma atividade cadastrada. Adicione em Ajustes.</p>'}
