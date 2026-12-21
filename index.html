@@ -1134,14 +1134,8 @@ function finFluxo(a){const cur=todayISO.slice(0,7);let ac=0;const rows=[];for(le
     rows.push({m,pe,re:r.te,ps,rs:r.ts,sal,ac,futuro,atual:m===cur})}
   while(rows.length>1&&!rows[0].pe&&!rows[0].re&&!rows[0].ps&&!rows[0].rs){const x=rows.shift();rows.forEach(r=>r.ac-=x.sal)}return rows}
 function finAno(a){const ate=a===todayISO.slice(0,4)?Number(todayISO.slice(5,7)):12;const rows=[];for(let i=1;i<=ate;i++){const m=a+'-'+pad(i),r=finMes(m),pf=somaV(r.ent.filter(x=>x.pac));rows.push({m,pf,out:r.te-pf,te:r.te,ts:r.ts-r.tr,ded:r.tded,tr:r.tr,sal:r.te-r.ts})}while(rows.length>1&&!rows[0].te&&!rows[0].ts)rows.shift();return rows}
-function finRecibo(pacId){const p=pacDe(pacId)||{},pf=FN.perfil||{},pj=pf.tipo==='pj';if(!pf.nome||(pj&&!pf.cnpj)){toast('Antes, preencha seus dados para o recibo.');return finPerfil()}
-  const ent=finMes(mes).ent.filter(x=>x.pac===pacId),v=somaV(ent);if(!v){toast('Nenhum pagamento deste paciente neste mês.');return}
-  const ses=FN.ses.filter(s=>s.pac===pacId&&(s.data||'').startsWith(mes)&&s.st!=='fn').sort((a,b)=>a.data.localeCompare(b.data));
-  const datas=ses.map(s=>parseD(s.data).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})).join(', ');
-  const w=window.open('','_blank');if(!w){toast('Libere as janelas do navegador para gerar o recibo.');return}
-  const ult=ent.map(x=>x.data).sort().pop()||todayISO,d=parseD(ult).toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});
-  const logo=(document.querySelector('.sbrand img.logo')||{}).src||'icon-192.png';
-  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Recibo ${esc(p.nome||'')} ${esc(mesNome(mes))}</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet"><style>
+// documentos com a identidade visual do Nosso Lugar (recibo, relação de sessões em aberto)
+const DOC_CSS=`<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet"><style>
   @page{size:A4;margin:14mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body{margin:0;background:#efe9e2;color:#1f1d1b;font:15px/1.75 Montserrat,Arial,sans-serif}
   .pg{position:relative;max-width:720px;margin:40px auto;background:#faf7f3;border-radius:6px;padding:56px 64px 0;overflow:hidden;box-shadow:0 6px 30px rgba(60,40,30,.12)}
@@ -1159,13 +1153,37 @@ function finRecibo(pacId){const p=pacDe(pacId)||{},pf=FN.perfil||{},pj=pf.tipo==
   .onda{display:block;width:calc(100% + 128px);margin:46px -64px 0;height:90px}
   .bt{text-align:center;margin:24px 0 50px}.bt button{font:600 14px Montserrat,sans-serif;background:#d9692f;color:#fff;border:0;border-radius:10px;padding:12px 22px;cursor:pointer}
   @media print{body{background:#fff}.pg{margin:0;max-width:none;box-shadow:none;border-radius:0}.bt{display:none}}
-  </style></head><body><div class="pg">
-  <div class="top"><div class="marca"><img src="${esc(logo)}" alt=""><div><b>Nosso Lugar</b><i>Psicanalítico</i></div></div><div class="num">Referente a<br><b style="color:#1f1d1b;font-weight:600">${esc(mesNome(mes))}</b></div></div>
+  .tb{width:100%;border-collapse:collapse;margin:6px 0 0;font-size:14px}.tb th{text-align:left;font-size:11px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:#b0573a;border-bottom:1px solid #e3c6b8;padding:8px 6px}.tb td{padding:10px 6px;border-bottom:1px solid #eee4da}.tb td.r,.tb th.r{text-align:right;white-space:nowrap}.tb tfoot td{border:0;padding-top:14px;font:600 22px "Cormorant Garamond",Georgia,serif}
+  `;
+const docTopo=dir=>`<div class="top"><div class="marca"><img src="${esc((document.querySelector('.sbrand img.logo')||{}).src||'icon-192.png')}" alt=""><div><b>Nosso Lugar</b><i>Psicanalítico</i></div></div><div class="num">${dir}</div></div>`;
+const DOC_ONDA=`<svg class="onda" viewBox="0 0 720 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 62 C120 30 220 84 360 56 S600 22 720 48" fill="none" stroke="#d9692f" stroke-width="1.6"/><path d="M0 62 C120 30 220 84 360 56 S600 22 720 48 L720 90 L0 90Z" fill="#f3e6dc"/></svg>`;
+function finRelacao(pacId){const p=pacDe(pacId)||{},pf=FN.perfil||{};if(!pf.nome){toast('Antes, preencha seus dados para o recibo.');return finPerfil()}
+  const l=cobAbertas(FN.ses.filter(x=>x.pac===pacId));if(!l.length){toast('Este paciente não tem sessões em aberto.');return}
+  const w=window.open('','_blank');if(!w){toast('Libere as janelas do navegador para gerar a relação.');return}
+  const vl=x=>Number(x.valor)||valorSessao(p),tot=l.reduce((a,x)=>a+vl(x),0),hoje=parseD(todayISO).toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});
+  const DS=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Sessões em aberto ${esc(p.nome||'')}</title>${DOC_CSS}</style></head><body><div class="pg">
+  ${docTopo(`Emitida em<br><b style="color:#1f1d1b;font-weight:600">${esc(hoje)}</b>`)}
+  <p class="k">RELAÇÃO DE SESSÕES</p><h1 style="font-size:46px">EM ABERTO</h1><p class="v">${brl(tot)}</p>
+  <p class="txt" style="text-align:left">Paciente: <b>${esc(p.nome||'')}</b>${p.cpf?`, CPF ${esc(fmtCPF(p.cpf))}`:''}.<br>Sessões de ${esc(pf.servico||'psicanálise')} realizadas e ainda não pagas:</p>
+  <table class="tb"><thead><tr><th>Data</th><th>Dia</th><th>Horário</th><th class="r">Valor</th></tr></thead><tbody>${l.map(x=>{const d=parseD(x.data);return `<tr><td>${esc(d.toLocaleDateString('pt-BR'))}</td><td>${DS[d.getDay()]}</td><td>${x.hora?esc(horaTxt(x.hora)):'—'}${x.st==='fc'?' <span class="s" style="display:inline">(falta cobrada)</span>':''}</td><td class="r">${brl(vl(x))}</td></tr>`}).join('')}</tbody>
+  <tfoot><tr><td colspan="3">Total · ${l.length} sess${l.length>1?'ões':'ão'}</td><td class="r" style="color:#b0573a">${brl(tot)}</td></tr></tfoot></table>
+  <div class="ass" style="margin-top:64px"><b>${esc(pf.nome)}</b>${pf.registro?`<span class="s">${esc(pf.registro)}</span>`:''}</div>
+  ${DOC_ONDA}
+  </div><p class="bt"><button onclick="print()">Imprimir ou salvar PDF</button></p></body></html>`);w.document.close()}
+function finRecibo(pacId){const p=pacDe(pacId)||{},pf=FN.perfil||{},pj=pf.tipo==='pj';if(!pf.nome||(pj&&!pf.cnpj)){toast('Antes, preencha seus dados para o recibo.');return finPerfil()}
+  const ent=finMes(mes).ent.filter(x=>x.pac===pacId),v=somaV(ent);if(!v){toast('Nenhum pagamento deste paciente neste mês.');return}
+  const ses=FN.ses.filter(s=>s.pac===pacId&&(s.data||'').startsWith(mes)&&s.st!=='fn').sort((a,b)=>a.data.localeCompare(b.data));
+  const datas=ses.map(s=>parseD(s.data).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})).join(', ');
+  const w=window.open('','_blank');if(!w){toast('Libere as janelas do navegador para gerar o recibo.');return}
+  const ult=ent.map(x=>x.data).sort().pop()||todayISO,d=parseD(ult).toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Recibo ${esc(p.nome||'')} ${esc(mesNome(mes))}</title>${DOC_CSS}</style></head><body><div class="pg">
+  ${docTopo(`Referente a<br><b style="color:#1f1d1b;font-weight:600">${esc(mesNome(mes))}</b>`)}
   <p class="k">COMPROVANTE DE PAGAMENTO</p><h1>RECIBO</h1><p class="v">${brl(v)}</p>
   <p class="txt">${pj?'Recebemos':'Recebi'} de <b>${esc(p.nome||'')}</b>${p.cpf?`, CPF ${esc(fmtCPF(p.cpf))}`:''}, a quantia de <b>${brl(v)}</b> (${esc(extenso(v))}), referente a ${ses.length?`${ses.length} ${ses.length>1?'sessões':'sessão'}`:'atendimentos'} de ${esc(pf.servico||'psicanálise')} ${ses.length===1?'ocorrida':ses.length?'ocorridas':'ocorridos'} no mês de ${esc(mesNome(mes))}${datas?` (${esc(datas)})`:''}.</p>
   <p class="loc">${esc(pf.cidade||'Florianópolis - SC')}, ${esc(d)}.</p>
   <div class="ass">${pj?`<b>${esc(pf.razao||pf.nome)}</b><span class="s">CNPJ ${esc(fmtCNPJ(pf.cnpj))}</span><span class="s">Responsável: ${esc(pf.nome)}</span>`:`<b>${esc(pf.nome)}</b>${pf.cpf?`<span class="s">CPF ${esc(fmtCPF(pf.cpf))}</span>`:''}${pf.cnpjPf?`<span class="s">CNPJ ${esc(fmtCNPJ(pf.cnpjPf))}</span>`:''}`}${pf.registro?`<span class="s">${esc(pf.registro)}</span>`:''}${pf.endereco?`<span class="s">${esc(pf.endereco)}</span>`:''}</div>
-  <svg class="onda" viewBox="0 0 720 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 62 C120 30 220 84 360 56 S600 22 720 48" fill="none" stroke="#d9692f" stroke-width="1.6"/><path d="M0 62 C120 30 220 84 360 56 S600 22 720 48 L720 90 L0 90Z" fill="#f3e6dc"/></svg>
+  ${DOC_ONDA}
   </div><p class="bt"><button onclick="print()">Imprimir ou salvar PDF</button></p></body></html>`);w.document.close()}
 function finPerfil(){form('Seus dados para os recibos',FF.perfil,Object.assign({nome:subMode?(S.subA||{}).nome||'':(linkedSocia()||{}).nome||''},FN.perfil),async o=>{if(o.cpf&&!cpfOk(o.cpf)){toast('Esse CPF não parece válido.');return false}
   for(const k of ['cnpjPf','cnpj'])if(o[k]&&!cnpjOk(o[k])){toast('Esse CNPJ não parece válido. Confira os números.');return false}
@@ -1193,7 +1211,7 @@ function vFin(){const dona=finDona();
     <p class="soft" style="margin-top:0">Toque numa data para marcar falta ou mudar o valor.</p>
     ${cob.length?(()=>{const li=x=>`<li style="align-items:flex-start;flex-wrap:wrap"><span class="grow" style="min-width:220px"><b>${esc((x.pac||{}).nome||'(paciente apagado)')}</b> ${sitPill(x)}<br><span class="soft">${x.n} sess${x.n===1?'ão':'ões'} · ${brl(x.dev)} · recebido ${brl(x.rec)}${cobTxt(x.pac)?' · '+cobTxt(x.pac):''}${x.vence?' · vence dia '+Number(x.vence.slice(8)):''}</span>
       <span class="row" style="gap:6px;margin-top:6px">${x.ses.map(s=>`<button data-fses="${esc(s.id)}" title="${esc(FIN_ST[s.st]||'')}${s.hora?' · '+esc(horaTxt(s.hora))+(s.fim?' às '+esc(horaTxt(s.fim)):''):''}${s.modo==='online'?' · online':s.salaNome?' · '+esc(s.salaNome):''}${s.obs?' · '+esc(s.obs):''}" style="min-height:34px;padding:4px 10px;border:0;border-radius:99px;font-size:13px;font-weight:600;${cor[s.st]||cor.ok}">${esc(s.data.slice(8))}/${esc(s.data.slice(5,7))}${s.st==='fc'?' falta':''}${s.st!=='fn'&&sesPaga(s)&&(x.pac||{}).cobranca!=='mensal'?' ✓':''}</button>`).join('')}<button class="lnk" data-fsesn="${esc(x.k)}">+ sessão</button></span></span>
-      <span class="row noprint">${x.falta>0.004&&x.pac?cobLink(x.pac,(x.pac.cobranca==='mensal'?[]:cobAbertas(x.ses)),x.falta):''}${x.falta>0.004?`<button class="pri" data-freceber="${esc(x.k)}">Receber ${brl(x.falta)}</button>`:''}${x.rec?`<button data-frec="${esc(x.k)}">Recibo</button>`:''}</span></li>`,dev=cob.filter(x=>x.falta>0.004),ok=cob.filter(x=>!(x.falta>0.004));
+      <span class="row noprint">${x.falta>0.004&&x.pac?cobLink(x.pac,(x.pac.cobranca==='mensal'?[]:cobAbertas(x.ses)),x.falta):''}${x.falta>0.004&&x.pac?`<button class="lnk" data-frelac="${esc(x.k)}">Relação</button>`:''}${x.falta>0.004?`<button class="pri" data-freceber="${esc(x.k)}">Receber ${brl(x.falta)}</button>`:''}${x.rec?`<button data-frec="${esc(x.k)}">Recibo</button>`:''}</span></li>`,dev=cob.filter(x=>x.falta>0.004),ok=cob.filter(x=>!(x.falta>0.004));
       return (dev.length?`<p class="cobg cobg-ab">Em aberto <span>· ${dev.length} paciente${dev.length>1?'s':''}</span></p><ul class="list">${dev.map(li).join('')}</ul>`:'')
       +(ok.length?`<div class="row sp cobg cobg-ok" style="margin-top:${dev.length?'26px':'6px'}"><p style="margin:0">Em dia <span>· ${ok.length} paciente${ok.length>1?'s':''}</span></p><button class="lnk noprint" data-femdia="1">${finEmDia?'Esconder':'Mostrar'}</button></div>${finEmDia?`<ul class="list">${ok.map(li).join('')}</ul>`:''}`:'')})():'<p class="vazio">Nenhuma sessão neste mês. Defina o dia fixo no cadastro dos pacientes e toque em "Criar sessões do mês", ou lance uma por uma.</p>'}
     <p class="soft" style="margin-top:14px"><span class="pill" style="background:var(--card);box-shadow:inset 0 0 0 1px var(--line);color:var(--soft)">12/03</span> agendada · <span class="pill p-terra">12/03</span> realizada · <span class="pill p-warn">falta</span> falta cobrada · <span class="pill p-n" style="text-decoration:line-through">12/03</span> falta não cobrada</p></section>`}
@@ -1227,7 +1245,7 @@ function vFin(){const dona=finDona();
   return top+stats+tb+body+`<p class="soft noprint" style="margin-top:26px;border-top:1px solid var(--line);padding-top:14px">${pf.nome?`Recibos em nome de <b>${esc(pf.tipo==='pj'?(pf.razao||pf.nome):pf.nome)}</b>`:'Seus dados para os recibos ainda não foram preenchidos'} · <button class="lnk" data-fact="perfil">${pf.nome?'Editar meus dados':'Preencher meus dados'}</button> · <button class="lnk" data-fact="copia" title="O backup geral da clínica não inclui esta área. Guarde sua cópia num lugar seguro.">Baixar minha cópia dos dados</button></p>`}
 const csvC=v=>{const s=String(v??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
 const csvN=v=>(Number(v)||0).toFixed(2).replace('.',',');
-document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-fact],[data-ftab],[data-frel],[data-femdia],[data-flanf],[data-pst],[data-flan],[data-fpac],[data-fses],[data-fsesn],[data-freceber],[data-frec],[data-ffix],[data-ffixn],[data-fpagar]');if(!b||b.closest('dialog')||!finDona())return;const d=b.dataset;
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-frelac],[data-fact],[data-ftab],[data-frel],[data-femdia],[data-flanf],[data-pst],[data-flan],[data-fpac],[data-fses],[data-fsesn],[data-freceber],[data-frec],[data-ffix],[data-ffixn],[data-fpagar]');if(!b||b.closest('dialog')||!finDona())return;const d=b.dataset;
   if(d.ftab){finTab=d.ftab;render();return}
   if(d.frel){finRel=d.frel;render();return}
   if(d.femdia){finEmDia=!finEmDia;render();return}if(d.flanf){finLanF=d.flanf;render();return}
@@ -1238,7 +1256,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   if(d.fsesn!==undefined)return finSes(null,d.fsesn);
   if(d.ffix)return finFix(d.ffix);
   if(d.ffixn)return finFix();
-  if(d.frec)return finRecibo(d.frec);
+  if(d.frec)return finRecibo(d.frec);if(d.frelac)return finRelacao(d.frelac);
   if(d.freceber)return finPagar(d.freceber);
   if(d.fact==='ent'){if(!FN.pac.length)toast('Dica: cadastre os pacientes em "Pacientes" para eles aparecerem aqui.');return finLan('entrada')}
   if(d.fact==='sai')return finLan('saida');
