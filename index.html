@@ -1123,12 +1123,33 @@ function finRecibo(pacId){const p=pacDe(pacId)||{},pf=FN.perfil||{},pj=pf.tipo==
   const datas=ses.map(s=>parseD(s.data).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})).join(', ');
   const w=window.open('','_blank');if(!w){toast('Libere as janelas do navegador para gerar o recibo.');return}
   const ult=ent.map(x=>x.data).sort().pop()||todayISO,d=parseD(ult).toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});
-  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Recibo ${esc(p.nome||'')} ${esc(mesNome(mes))}</title><style>body{font:16px/1.7 Georgia,serif;max-width:660px;margin:60px auto;padding:0 24px;color:#222}h1{font-size:30px;letter-spacing:.08em;text-align:center;margin-bottom:6px}.v{text-align:center;font-size:22px;margin:0 0 36px}.ass{margin-top:80px;text-align:center;border-top:1px solid #555;padding-top:8px;width:340px;margin-left:auto;margin-right:auto;line-height:1.5}.s{font-size:14px;color:#555}@media print{button{display:none}}</style></head><body>
-  <h1>RECIBO</h1><p class="v">${brl(v)}</p>
-  <p>${pj?'Recebemos':'Recebi'} de <b>${esc(p.nome||'')}</b>${p.cpf?`, CPF ${esc(fmtCPF(p.cpf))}`:''}, a quantia de <b>${brl(v)}</b> (${esc(extenso(v))}), referente a ${ses.length?`${ses.length} ${ses.length>1?'sessões':'sessão'}`:'atendimentos'} de ${esc(pf.servico||'psicanálise')} do mês de ${esc(mesNome(mes))}${datas?` (${esc(datas)})`:''}.</p>
-  <p>${esc(pf.cidade||'Florianópolis')}, ${esc(d)}.</p>
-  <div class="ass">${pj?`<b>${esc(pf.razao||pf.nome)}</b><br><span class="s">CNPJ ${esc(fmtCNPJ(pf.cnpj))}</span><br><span class="s">Responsável: ${esc(pf.nome)}</span>`:`<b>${esc(pf.nome)}</b>${pf.cpf?`<br><span class="s">CPF ${esc(fmtCPF(pf.cpf))}</span>`:''}${pf.cnpjPf?`<br><span class="s">CNPJ ${esc(fmtCNPJ(pf.cnpjPf))}</span>`:''}`}${pf.registro?`<br><span class="s">${esc(pf.registro)}</span>`:''}${pf.endereco?`<br><span class="s">${esc(pf.endereco)}</span>`:''}</div>
-  <p style="text-align:center;margin-top:40px"><button onclick="print()">Imprimir ou salvar PDF</button></p></body></html>`);w.document.close()}
+  const logo=(document.querySelector('.sbrand img.logo')||{}).src||'icon-192.png';
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Recibo ${esc(p.nome||'')} ${esc(mesNome(mes))}</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet"><style>
+  @page{size:A4;margin:14mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{margin:0;background:#efe9e2;color:#1f1d1b;font:15px/1.75 Montserrat,Arial,sans-serif}
+  .pg{position:relative;max-width:720px;margin:40px auto;background:#faf7f3;border-radius:6px;padding:56px 64px 0;overflow:hidden;box-shadow:0 6px 30px rgba(60,40,30,.12)}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-bottom:22px;border-bottom:1px solid #e6dbd0}
+  .marca{display:flex;align-items:center;gap:14px}.marca img{width:58px;height:58px}
+  .marca b{display:block;font:600 28px/1 "Cormorant Garamond",Georgia,serif}.marca i{font:italic 500 19px "Cormorant Garamond",Georgia,serif;color:#b0573a}
+  .num{text-align:right;font-size:12px;color:#7a6f66;line-height:1.5}
+  .k{margin:44px 0 6px;text-align:center;font-size:12px;font-weight:600;letter-spacing:.5em;color:#d9692f;padding-left:.5em}
+  h1{margin:0;text-align:center;font:500 64px/1 "Cormorant Garamond",Georgia,serif;letter-spacing:.06em}
+  .v{margin:18px auto 38px;width:max-content;padding:8px 26px;border:1px solid #e3c6b8;border-radius:999px;font:600 30px/1.2 "Cormorant Garamond",Georgia,serif;color:#b0573a}
+  .txt{font:500 20px/1.65 "Cormorant Garamond",Georgia,serif;text-align:justify;margin:0}
+  .txt b{font-weight:600}.loc{margin:26px 0 0;text-align:right;font-size:14px;color:#4a423c}
+  .ass{margin:84px auto 0;width:360px;text-align:center;border-top:1px solid #1f1d1b;padding-top:10px;line-height:1.55}
+  .ass b{font:600 21px "Cormorant Garamond",Georgia,serif}.s{display:block;font-size:12.5px;color:#6b625b}
+  .onda{display:block;width:calc(100% + 128px);margin:46px -64px 0;height:90px}
+  .bt{text-align:center;margin:24px 0 50px}.bt button{font:600 14px Montserrat,sans-serif;background:#d9692f;color:#fff;border:0;border-radius:10px;padding:12px 22px;cursor:pointer}
+  @media print{body{background:#fff}.pg{margin:0;max-width:none;box-shadow:none;border-radius:0}.bt{display:none}}
+  </style></head><body><div class="pg">
+  <div class="top"><div class="marca"><img src="${esc(logo)}" alt=""><div><b>Nosso Lugar</b><i>Psicanalítico</i></div></div><div class="num">Referente a<br><b style="color:#1f1d1b;font-weight:600">${esc(mesNome(mes))}</b></div></div>
+  <p class="k">COMPROVANTE DE PAGAMENTO</p><h1>RECIBO</h1><p class="v">${brl(v)}</p>
+  <p class="txt">${pj?'Recebemos':'Recebi'} de <b>${esc(p.nome||'')}</b>${p.cpf?`, CPF ${esc(fmtCPF(p.cpf))}`:''}, a quantia de <b>${brl(v)}</b> (${esc(extenso(v))}), referente a ${ses.length?`${ses.length} ${ses.length>1?'sessões':'sessão'}`:'atendimentos'} de ${esc(pf.servico||'psicanálise')} do mês de ${esc(mesNome(mes))}${datas?` (${esc(datas)})`:''}.</p>
+  <p class="loc">${esc(pf.cidade||'Florianópolis')}, ${esc(d)}.</p>
+  <div class="ass">${pj?`<b>${esc(pf.razao||pf.nome)}</b><span class="s">CNPJ ${esc(fmtCNPJ(pf.cnpj))}</span><span class="s">Responsável: ${esc(pf.nome)}</span>`:`<b>${esc(pf.nome)}</b>${pf.cpf?`<span class="s">CPF ${esc(fmtCPF(pf.cpf))}</span>`:''}${pf.cnpjPf?`<span class="s">CNPJ ${esc(fmtCNPJ(pf.cnpjPf))}</span>`:''}`}${pf.registro?`<span class="s">${esc(pf.registro)}</span>`:''}${pf.endereco?`<span class="s">${esc(pf.endereco)}</span>`:''}</div>
+  <svg class="onda" viewBox="0 0 720 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 62 C120 30 220 84 360 56 S600 22 720 48" fill="none" stroke="#d9692f" stroke-width="1.6"/><path d="M0 62 C120 30 220 84 360 56 S600 22 720 48 L720 90 L0 90Z" fill="#f3e6dc"/></svg>
+  </div><p class="bt"><button onclick="print()">Imprimir ou salvar PDF</button></p></body></html>`);w.document.close()}
 function finPerfil(){form('Seus dados para os recibos',FF.perfil,Object.assign({nome:subMode?(S.subA||{}).nome||'':(linkedSocia()||{}).nome||''},FN.perfil),async o=>{if(o.cpf&&!cpfOk(o.cpf)){toast('Esse CPF não parece válido.');return false}
   for(const k of ['cnpjPf','cnpj'])if(o[k]&&!cnpjOk(o[k])){toast('Esse CNPJ não parece válido. Confira os números.');return false}
   if(o.tipo==='pj'&&(!o.cnpj||!o.razao)){toast('Para emitir como empresa, preencha a razão social e o CNPJ.');return false}
