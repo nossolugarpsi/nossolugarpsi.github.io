@@ -1008,14 +1008,23 @@ function finSes(id,pac){const cur=id?FN.ses.find(s=>s.id===id):null;if(!cur&&!FN
       const h0=Math.floor(a/60),h1=Math.ceil(b/60),m=conflitoSala(cur.sala,o.data,h0,h1,cur.avId);if(m){toast('Não deu para mudar a sala: '+m+'. Mude o horário ou apague e agende online.');return false}
       const hs=horasLivresMinhas(cur.sala,o.data,h0,h1);await del('avulsas',cur.avId);o.avId='';
       if(hs.length){o.avId=uid();await put('avulsas',o.avId,{sala:cur.sala,data:o.data,hora:pad(hs[0]),dur:hs[hs.length-1]-hs[0]+1,socia:finEu(),obs:'',em:new Date().toISOString()})}}
-    return finPut('sessoes',cur?cur.id:o.data+'_'+o.pac+'_'+uid().slice(0,4),Object.assign({},cur?stripId(cur):{},o))},cur?async()=>{if(cur.avId)await del('avulsas',cur.avId);await finDel('sessoes',cur.id);if(cur.avId)toast('Sessão apagada e sala liberada.')}:null);
-  if(cur)finSesPag(cur)}
-// na janela da sessão: como está o pagamento do mês desse paciente, com o botão para registrar o que falta
-function finSesPag(ses){const m=(ses.data||'').slice(0,7),x=finCob(m).find(z=>z.k===ses.pac),f=$('#dform');if(!x||!f||(!x.dev&&!x.rec))return;
-  const box=document.createElement('div');box.className='row sp';box.style.cssText='background:var(--off);border-radius:12px;padding:10px 14px;margin:0 0 12px';
-  box.innerHTML=x.falta<=0.004?`<span>Pagamento de ${esc(mesNome(m))}: ${sitPill(x)}</span>`:`<span>Pagamento de ${esc(mesNome(m))}: ${sitPill(x)}</span><button type="button" class="pri" id="fsespag">Registrar pagamento</button>`;
-  f.querySelector('h3').after(box);const b=$('#fsespag');
-  if(b)b.onclick=()=>{$('#dlg').close();finLan('entrada',null,{pac:x.k,valor:Math.round(x.falta*100)/100,sessoes:x.n,data:m===todayISO.slice(0,7)?todayISO:ses.data,desc:'sessões de '+mesNome(m)})}}
+    return finPut('sessoes',cur?cur.id:o.data+'_'+o.pac+'_'+uid().slice(0,4),Object.assign({},cur?stripId(cur):{},o))},cur?async()=>{if(cur.avId)await del('avulsas',cur.avId);await finDel('sessoes',cur.id);if(cur.avId)toast('Sessão apagada e sala liberada.')}:null)}
+// toque numa sessão (na agenda ou na lista do mês): janela curta, como no PsicoManager, para o que se faz todo dia:
+// marcar presença ou falta, registrar o pagamento e mandar mensagem. "Editar" abre o formulário completo.
+function finSesCard(id){const s=FN.ses.find(x=>x.id===id);if(!s)return;const p=pacDe(s.pac)||{},f=$('#dform'),d=$('#dlg'),m=(s.data||'').slice(0,7);
+  const x=finCob(m).find(z=>z.k===s.pac)||{falta:0,n:0},vs=Number(s.valor)||valorSessao(p),w=waNum(p.tel),hr=s.hora?horaTxt(s.hora)+(s.fim?' às '+horaTxt(s.fim):''):'';
+  const ST=[['ok','Presente'],['fc','Faltou (cobrar)'],['fn','Faltou (não cobrar)']],dia=parseD(s.data).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
+  const pagar=[];if(x.falta>0.004&&s.st!=='fn'&&p.cobranca!=='mensal'&&vs&&vs<x.falta-0.004)pagar.push(['ses',`Pagar esta sessão (${brl(vs)})`]);if(x.falta>0.004)pagar.push(['mes',`Pagar ${p.cobranca==='mensal'?'a mensalidade':'o que falta no mês'} (${brl(x.falta)})`]);
+  f.innerHTML=`<h3 style="margin-bottom:2px">${esc(p.nome||'(paciente apagado)')}</h3><p class="soft" style="margin:0 0 14px">${esc(dia)}${hr?' · '+esc(hr):''}${s.modo==='online'?' · online':s.salaNome?' · '+esc(s.salaNome):''}${s.obs?'<br>'+esc(s.obs):''}</p>
+  <p style="margin:0 0 6px"><b>Presença</b></p><div class="row" style="gap:6px;margin-bottom:16px">${ST.map(([k,n])=>`<button type="button" data-sesst="${k}"${s.st===k?' class="pri"':''}>${n}</button>`).join('')}</div>
+  <p style="margin:0 0 6px"><b>Pagamento de ${esc(mesNome(m))}</b> ${x.pac?sitPill(x):''}</p><div class="row" style="gap:6px;margin-bottom:16px">${pagar.map(([k,n],i)=>`<button type="button" data-sespag="${k}"${i===pagar.length-1?' class="pri"':''}>${n}</button>`).join('')}</div>
+  <div class="row sp"><span class="row" style="gap:6px">${w?`<a class="lnk" style="font-weight:600;color:var(--acc);text-decoration:none" target="nlwhats" rel="noopener" href="${waBase(w)}${encodeURIComponent(lembTexto(p,s.data,s.hora))}">WhatsApp</a>`:''}<button type="button" class="lnk" data-sesed="1">Editar sessão</button></span><button type="button" data-sesfim="1">Fechar</button></div>`;
+  f.onsubmit=e=>{e.preventDefault();d.close()};
+  f.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset;
+    if(k.sesfim)return d.close();if(k.sesed){d.close();return finSes(s.id)}
+    if(k.sesst){if(k.sesst===s.st)return;const ok=await finPut('sessoes',s.id,Object.assign(stripId(s),{st:k.sesst}));if(ok){toast(ST.find(z=>z[0]===k.sesst)[1]+'.');finSesCard(s.id)}return}
+    if(k.sespag){d.close();const so=k.sespag==='ses';return finLan('entrada',null,{pac:s.pac,valor:Math.round((so?vs:x.falta)*100)/100,sessoes:so?1:x.n,data:m===todayISO.slice(0,7)?todayISO:s.data,desc:so?'sessão de '+fmtD(s.data):'sessões de '+mesNome(m)})}};
+  if(!d.open)d.showModal()}
 async function finGerar(){const [y,m]=mes.split('-').map(Number),n=new Date(y,m,0).getDate();let c=0,pulou=0;
   // completa só as datas que faltam: sessão já lançada naquele dia (inclusive à mão) fica como está
   for(const p of FN.pac.filter(p=>p.ativo!==false&&p.dia)){pulou++;
@@ -1142,7 +1151,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   if(d.frel){finRel=d.frel;render();return}
   if(d.flan)return finLan(null,d.flan);
   if(d.fpac)return finPac(d.fpac);
-  if(d.fses)return finSes(d.fses);
+  if(d.fses)return finSesCard(d.fses);
   if(d.fsesn!==undefined)return finSes(null,d.fsesn);
   if(d.ffix)return finFix(d.ffix);
   if(d.ffixn)return finFix();
