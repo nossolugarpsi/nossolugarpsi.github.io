@@ -255,7 +255,7 @@ const optsSocias=(vazio)=>[...(vazio?[['',vazio]]:[]),...socias().map(s=>s.nome)
 let modoSub='';
 async function syncSubAcesso(id,o,antes){const novo=(o&&!o.encerrada&&(o.email||'').trim().toLowerCase())||'';const velho=((antes&&antes.email)||'').trim().toLowerCase();
   if(velho&&velho!==novo)await del('subAcesso',velho);
-  if(novo){const sn=(((cfg().salas||[]).find(x=>x.id===o.sala)||{}).nome)||'';await put('subAcesso',novo,{subId:id,socia:o.socia||'',nome:o.nome||'',sala:o.sala||'',salaNome:sn,salas:(cfg().salas||[]).map(x=>({id:x.id,nome:x.nome,resp:x.resp||''})),inicio:cfg().inicio||''})}}
+  if(novo){const sn=(((cfg().salas||[]).find(x=>x.id===o.sala)||{}).nome)||'';await put('subAcesso',novo,{subId:id,socia:o.socia||'',nome:o.nome||'',sala:o.sala||'',salaNome:sn,salas:(cfg().salas||[]).map(x=>({id:x.id,nome:x.nome,resp:x.resp||''})),inicio:inicioCasa()||''})}}
 async function subLimpa(id){for(const r of subHoras(id))await del('reservas',r.id);for(const p of S.pedidos.filter(p=>p.sub===id))await del('pedidosSub',p.id);for(const e of S.espera.filter(e=>e.sub===id))await del('esperaSub',e.id);for(const a of S.avulsas.filter(a=>a.sub===id&&(a.data||'')>=todayISO))await del('avulsas',a.id)}
 function subVis(){return S.sublocs.filter(x=>isAdmin||x.socia===me)}
 function subHoras(id){return S.reservas.filter(r=>r.sub===id)}
@@ -362,7 +362,7 @@ function render(){
   else{const ls=linkedSocia();me=ls?ls.nome:'';$('#mebox').innerHTML=(me?`<span class="row" style="gap:8px">${av(me,30)}<b style="color:var(--ink)">${esc(me)}</b></span>`:'')+(fbUser?'<button class="lnk" data-act="sair">Sair</button>':'')}
   const ini=iniMes(),pess=finPessoal();
   // ao entrar em Minhas finanças com o mês puxado para o início da casa, volta para o mês de hoje
-  if(pess&&!mesPessoal&&cfg().inicio&&mes===cfg().inicio&&todayISO.slice(0,7)<mes)mes=todayISO.slice(0,7);mesPessoal=pess;
+  if(pess&&!mesPessoal&&inicioCasa()&&mes===inicioCasa()&&todayISO.slice(0,7)<mes)mes=todayISO.slice(0,7);mesPessoal=pess;
   if(ini){if(mes<ini){mes=ini;subChk()}const qi=qKey(parseD(ini+'-01'));if(tri<qi)tri=qi}
   const r=route();
   document.querySelectorAll('.nl').forEach(a=>{const v=a.getAttribute('href').slice(1);a.hidden=!pode(v);a.classList.toggle('on',v===r)});document.querySelectorAll('.grpw').forEach(g=>g.hidden=![...g.querySelectorAll('.nl')].some(a=>!a.hidden));document.body.classList.remove('semmais');
@@ -414,7 +414,9 @@ function inicio(){
   </div>`;
 }
 // o início do sistema da casa (config/geral.inicio) não vale para Minhas finanças: a área pessoal pode ir a meses anteriores
-const finPessoal=()=>location.hash==='#meufin'||(subMode&&subTab==='fin'),iniMes=()=>finPessoal()?'':cfg().inicio||'';let mesPessoal=false;
+// a casa começou a usar o sistema em dezembro de 2026: mesmo que config/geral.inicio diga um mês depois, tudo abre a partir de dezembro
+const INICIO_MAX='2026-12',inicioCasa=()=>{const i=cfg().inicio||'';return i&&i>INICIO_MAX?INICIO_MAX:i};
+const finPessoal=()=>location.hash==='#meufin'||(subMode&&subTab==='fin'),iniMes=()=>finPessoal()?'':inicioCasa()||'';let mesPessoal=false;
 function mnav(){return `<div class="mnav"><button data-mes="-1" aria-label="Mês anterior"${iniMes()&&mes<=iniMes()?' disabled style="opacity:.35"':''}>‹</button><b>${mesNome(mes)}</b><button data-mes="1" aria-label="Próximo mês">›</button></div>`}
 
 const mdiff=(a,b)=>{const [y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return (y2-y1)*12+m2-m1};
@@ -490,7 +492,7 @@ function conflitoAvulsa(o,ignora){
   return '';
 }
 function caixaAno(ano){
-  const ini=cfg().inicio||'0000-00';const rows=[];let acum=0;
+  const ini=inicioCasa()||'0000-00';const rows=[];let acum=0;
   for(let m=1;m<=12;m++){const k=`${ano}-${pad(m)}`;if(k<ini||k>mes)continue;
     const rec=((S.cotAll[k]||{}).rec)||{};
     const cot=socias().reduce((a,x)=>{const c=cotaDe(x,k);return a+(c&&rec[x.id]?c.total:0)},0);
@@ -654,7 +656,7 @@ function atividades(){
   const at=(S.dels[tri]||{}).atrib||{};
   const minhas=ativs().filter(a=>respAt(a.id,tri)===me);
   const carga={};ativs().forEach(a=>{const n=respAt(a.id,tri);if(n)carga[n]=(carga[n]||0)+1});
-  return `<div class="row sp" style="margin-bottom:6px"><h2>Atividades</h2><div class="mnav"><button data-tri="-1" aria-label="Trimestre anterior"${cfg().inicio&&tri<=qKey(parseD(cfg().inicio+'-01'))?' disabled style="opacity:.35"':''}>‹</button><b>${qNome(tri)}</b><button data-tri="1" aria-label="Próximo trimestre">›</button></div></div>
+  return `<div class="row sp" style="margin-bottom:6px"><h2>Atividades</h2><div class="mnav"><button data-tri="-1" aria-label="Trimestre anterior"${inicioCasa()&&tri<=qKey(parseD(inicioCasa()+'-01'))?' disabled style="opacity:.35"':''}>‹</button><b>${qNome(tri)}</b><button data-tri="1" aria-label="Próximo trimestre">›</button></div></div>
   <p class="lead">${isAdmin?'Escolha quem cuida de cada atividade neste trimestre. Cada mudança é salva na hora.':'Quem cuida de cada atividade neste trimestre, definido pela administradora.'} <span class="soft">(${qMeses(tri)})</span></p>
   <div class="g2">
     <section class="card">${ativs().length?`<table class="deleg"><thead><tr><th>Atividade</th><th>Responsável</th></tr></thead><tbody>${ativs().map(a=>`<tr><td><b style="font-weight:500">${esc(a.nome)}</b></td><td>${isAdmin?`<select data-deleg="${esc(a.id)}" aria-label="Responsável por ${esc(a.nome)}"><option value="">sem responsável</option>${socias().map(x=>`<option value="${esc(x.id)}"${at[a.id]===x.id?' selected':''}>${esc(x.nome)}</option>`).join('')}</select>`:(respAt(a.id,tri)?`<span class="row" style="gap:6px">${av(respAt(a.id,tri))}${esc(respAt(a.id,tri))}</span>`:'<span class="soft">sem responsável</span>')}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">Nenhuma atividade cadastrada. Adicione em Ajustes.</p>'}
@@ -942,7 +944,9 @@ const FIN_CATS=['Cota e aluguel da clínica','Supervisão','Análise pessoal','C
 // categorias que normalmente entram no livro-caixa do Carnê-Leão; cada saída pode mudar isso
 const FIN_DED=new Set(['Cota e aluguel da clínica','Supervisão','Cursos, livros e eventos','CRP (anuidade)','INSS','ISS','Contador','Sistemas (PsicoManager, e-mail)','Material e escritório']),FIN_RET='Retirada (seu salário)';
 const dedDe=x=>x.cat!==FIN_RET&&(x.ded==='s'||(x.ded!=='n'&&FIN_DED.has(x.cat))),pagoDe=x=>x.pago!==false,FIN_DEDO=[['','Pela categoria'],['s','Dedutível'],['n','Não dedutível']];
-const FIN_ST={ag:'Agendada',ok:'Realizada',fc:'Falta cobrada',fn:'Falta não cobrada'};
+const FIN_ST={ag:'Agendada',ok:'Realizada',fc:'Falta cobrada',fn:'Falta não cobrada',is:'Realizada (isenta)'};
+// isenta: a sessão aconteceu, mas não é cobrada (não entra em devido, a receber nem recibo)
+const semCob=s=>s.st==='fn'||s.st==='is';
 const FN={uid:'',pac:[],lan:[],notas:{},ses:[],fix:[],perfil:{},ok:false,lanOk:false,fixOk:false,pend:new Set()};let finTab='agenda',finRel='cont',finEmDia=true,finLanF='t';
 function finStart(){if(!db||!fbUser||FN.uid===fbUser.uid)return;const u=fbUser.uid,base=db.collection('fin').doc(u);Object.assign(FN,{uid:u,migAg:0,ok:false,lanOk:false,fixOk:false,erro:0,pac:[],lan:[],notas:{},ses:[],fix:[],perfil:{},pend:new Set(),conf:[],sesOk:false});
   const l=[base.collection('pacientes').onSnapshot(s=>{FN.pac=toArr(s);FN.ok=true;render()},()=>{FN.erro=1;render()}),
@@ -1036,15 +1040,16 @@ const cobAbertas=l=>l.filter(x=>(x.st==='ok'||x.st==='fc')&&x.data<=todayISO&&!s
 function finSesCard(id){const s=FN.ses.find(x=>x.id===id);if(!s)return;const p=pacDe(s.pac)||{},f=$('#dform'),d=$('#dlg'),m=(s.data||'').slice(0,7);
   const x=finCob(m).find(z=>z.k===s.pac)||{falta:0,n:0},vs=Number(s.valor)||valorSessao(p),w=waNum(p.tel),hr=s.hora?horaTxt(s.hora)+(s.fim?' às '+horaTxt(s.fim):''):'';
   const ST=[['ok','Presente'],['fc','Faltou (cobrar)'],['fn','Faltou (não cobrar)'],['ag','Agendada']],dia=parseD(s.data).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
-  const mensal=p.cobranca==='mensal',paga=!mensal&&sesPaga(s),pagar=[];if(mensal?x.falta>0.004:s.st!=='fn'&&!paga)pagar.push(['ses',mensal?`Pagar a mensalidade (${brl(x.falta)})`:`Pagar (${brl(vs)})`]);
+  const mensal=p.cobranca==='mensal',paga=!mensal&&sesPaga(s),pagar=[];if(mensal?x.falta>0.004:!semCob(s)&&!paga)pagar.push(['ses',mensal?`Pagar a mensalidade (${brl(x.falta)})`:`Pagar (${brl(vs)})`]);
   f.innerHTML=`<h3 style="margin-bottom:2px">${esc(p.nome||'(paciente apagado)')}</h3><p class="soft" style="margin:0 0 14px">${esc(dia)}${hr?' · '+esc(hr):''}${s.modo==='online'?' · online':s.salaNome?' · '+esc(s.salaNome):''}${s.obs?'<br>'+esc(s.obs):''}</p>
-  <p style="margin:0 0 6px"><b>Presença</b>${s.st==='ag'?` <span class="pill ${sesPassou(s)?'p-warn">Falta marcar':'p-n">Agendada'}</span>`:''}</p><div class="row" style="gap:6px;margin-bottom:16px">${ST.filter(z=>z[0]!=='ag'||s.st!=='ag').map(([k,n])=>`<button type="button" data-sesst="${k}"${s.st===k?' class="pri"':''}${k==='ag'?' class="lnk"':''}>${k==='ag'?'Voltar para agendada':n}</button>`).join('')}</div>
-  <p style="margin:0 0 6px"><b>Pagamento</b> ${mensal?(x.pac?sitPill(x):''):s.st==='fn'?'<span class="pill p-n">Não cobrada</span>':paga?'<span class="pill p-ok">Paga</span>':'<span class="pill p-warn">Em aberto</span>'}${!mensal&&x.falta>0.004?` <span class="soft">· no mês, falta ${brl(x.falta)}</span>`:''}</p><div class="row" style="gap:6px;margin-bottom:16px">${pagar.map(([k,n],i)=>`<button type="button" data-sespag="${k}"${i===pagar.length-1?' class="pri"':''}>${n}</button>`).join('')}</div>
+  <p style="margin:0 0 6px"><b>Presença</b>${s.st==='ag'?` <span class="pill ${sesPassou(s)?'p-warn">Falta marcar':'p-n">Agendada'}</span>`:''}</p><div class="row" style="gap:6px;margin-bottom:16px">${ST.filter(z=>z[0]!=='ag'||s.st!=='ag').map(([k,n])=>`<button type="button" data-sesst="${k}"${s.st===k||(k==='ok'&&s.st==='is')?' class="pri"':''}${k==='ag'?' class="lnk"':''}>${k==='ag'?'Voltar para agendada':n}</button>`).join('')}</div>
+  <p style="margin:0 0 6px"><b>Pagamento</b> ${mensal?(x.pac?sitPill(x):''):s.st==='is'?'<span class="pill p-ok">Isenta</span>':s.st==='fn'?'<span class="pill p-n">Não cobrada</span>':paga?'<span class="pill p-ok">Paga</span>':'<span class="pill p-warn">Em aberto</span>'}${!mensal&&x.falta>0.004?` <span class="soft">· no mês, falta ${brl(x.falta)}</span>`:''}</p><div class="row" style="gap:6px;margin-bottom:16px">${pagar.map(([k,n],i)=>`<button type="button" data-sespag="${k}"${i===pagar.length-1?' class="pri"':''}>${n}</button>`).join('')}${!mensal&&!paga&&s.st!=='fn'?(s.st==='is'?'<button type="button" class="lnk" data-sesisen="0">Voltar a cobrar</button>':'<button type="button" data-sesisen="1">Isentar (não cobrar)</button>'):''}</div>
   <div class="row sp"><span class="row" style="gap:6px">${w?`<a class="lnk" style="font-weight:600;color:var(--acc);text-decoration:none" target="nlwhats" rel="noopener" href="${waBase(w)}${encodeURIComponent(lembTexto(p,s.data,s.hora))}">WhatsApp</a>`:''}<button type="button" class="lnk" data-sesrem="1">Remarcar</button><button type="button" class="lnk" data-sesed="1">Editar sessão</button></span><button type="button" data-sesfim="1">Fechar</button></div>`;
   f.onsubmit=e=>{e.preventDefault();d.close()};
   f.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset;
     if(k.sesfim)return d.close();if(k.sesed){d.close();return finSes(s.id)}if(k.sesrem){d.close();return finRemarcar(s.id)}
-    if(k.sesst){if(k.sesst===s.st)return;const ok=await finPut('sessoes',s.id,Object.assign(stripId(s),{st:k.sesst}));if(ok){toast(ST.find(z=>z[0]===k.sesst)[1]+'.');finSesCard(s.id)}return}
+    if(k.sesisen){const st=k.sesisen==='1'?'is':'ok',ok=await finPut('sessoes',s.id,Object.assign(stripId(s),{st}));if(ok){s.st=st;toast(st==='is'?'Sessão isenta: não será cobrada.':'Sessão volta a ser cobrada.');finSesCard(s.id)}return}
+    if(k.sesst){if(k.sesst===s.st||(k.sesst==='ok'&&s.st==='is'))return;const ok=await finPut('sessoes',s.id,Object.assign(stripId(s),{st:k.sesst}));if(ok){toast(ST.find(z=>z[0]===k.sesst)[1]+'.');finSesCard(s.id)}return}
     if(k.sespag)return finPagar(s.pac,s.id)};
   if(!d.open)d.showModal()}
 async function finGerar(){const [y,m]=mes.split('-').map(Number),n=new Date(y,m,0).getDate();let c=0,pulou=0;
@@ -1082,14 +1087,14 @@ function finConta(m){const g={};finMes(m).ent.forEach(x=>{const k=x.pac||'';cons
 // Mensalidade continua pelo mês.
 function finPagos(){const c=FN._pg;if(c&&c.lan===FN.lan&&c.ses===FN.ses)return c.set;const set=new Set(),solta={},ent=lanVis().filter(x=>x.tipo==='entrada'&&x.pac);
   ent.forEach(x=>{if(Array.isArray(x.sesIds))x.sesIds.forEach(i=>set.add(i));else{const k=x.pac+'|'+(x.data||'').slice(0,7);solta[k]=(solta[k]||0)+(Number(x.valor)||0)}});
-  FN.ses.filter(x=>x.st!=='fn'&&!set.has(x.id)).sort((a,b)=>(a.data||'').localeCompare(b.data||'')).forEach(x=>{const k=x.pac+'|'+(x.data||'').slice(0,7),v=Number(x.valor)||0;if(v>0&&(solta[k]||0)>=v-0.004){solta[k]-=v;set.add(x.id)}});
+  FN.ses.filter(x=>!semCob(x)&&!set.has(x.id)).sort((a,b)=>(a.data||'').localeCompare(b.data||'')).forEach(x=>{const k=x.pac+'|'+(x.data||'').slice(0,7),v=Number(x.valor)||0;if(v>0&&(solta[k]||0)>=v-0.004){solta[k]-=v;set.add(x.id)}});
   FN._pg={lan:FN.lan,ses:FN.ses,set};return set}
 const sesPaga=x=>finPagos().has(x.id);
 const sesPassou=x=>{if(x.data<todayISO)return true;if(x.data>todayISO)return false;const a=hm(x.hora);if(a==null)return false;let b=hm(x.fim);if(b==null||b<=a)b=a+50;const n=new Date();return n.getHours()*60+n.getMinutes()>=b};
 // cobrança do mês por paciente: "falta" é só o que já aconteceu (sessão realizada ou falta cobrada até hoje) e não foi pago
 function finCob(m){const o={},pg=finPagos();const ses=FN.ses.filter(s=>(s.data||'').startsWith(m));const ent=finMes(m).ent.filter(x=>x.pac);
   const z=k=>o[k]=o[k]||{k,pac:pacDe(k),ses:[],dev:0,n:0,rec:0,falta:0,nf:0};
-  ses.forEach(s=>{const r=z(s.pac);r.ses.push(s);if(s.st!=='fn'){const v=Number(s.valor)||0;r.dev+=v;r.n++;if(s.st!=='ag'&&!pg.has(s.id)&&s.data<=todayISO){r.falta+=v;r.nf++}}});ent.forEach(x=>{z(x.pac).rec+=Number(x.valor)||0});
+  ses.forEach(s=>{const r=z(s.pac);r.ses.push(s);if(!semCob(s)){const v=Number(s.valor)||0;r.dev+=v;r.n++;if(s.st!=='ag'&&!pg.has(s.id)&&s.data<=todayISO){r.falta+=v;r.nf++}}});ent.forEach(x=>{z(x.pac).rec+=Number(x.valor)||0});
   FN.pac.filter(p=>p.ativo!==false&&p.dia).forEach(p=>z(p.id));
   Object.values(o).forEach(r=>{const p=r.pac;if(p&&p.cobranca==='mensal'){if(r.ses.length||p.dia)r.dev=Number(p.pacValor)||0;r.falta=Math.max(0,r.dev-r.rec)}
     const v=Math.min(Math.max(Number(p&&p.venc)||0,0),31);r.vence=v?m+'-'+pad(Math.min(v,new Date(+m.slice(0,4),+m.slice(5),0).getDate())):''});
@@ -1097,7 +1102,7 @@ function finCob(m){const o={},pg=finPagos();const ses=FN.ses.filter(s=>(s.data||
 // janela "Pagar", como no PsicoManager: as sessões em aberto do paciente com caixinhas; o total soma sozinho e vira uma entrada só
 function finPagar(pacId,sesId){const p=pacDe(pacId)||{};if(p.cobranca==='mensal'){const m=sesId?(FN.ses.find(x=>x.id===sesId)||{}).data.slice(0,7):mes,x=finCob(m).find(z=>z.k===pacId)||{falta:0,n:0};
     return finLan('entrada',null,{pac:pacId,valor:x.falta||Number(p.pacValor)||0,data:m===todayISO.slice(0,7)?todayISO:m+'-01',desc:'mensalidade de '+mesNome(m)})}
-  const pg=finPagos(),fim=todayISO.slice(0,7),l=FN.ses.filter(x=>x.pac===pacId&&x.st!=='fn'&&!pg.has(x.id)&&(x.data<=todayISO||x.data.slice(0,7)<=fim||x.id===sesId)).sort((a,b)=>a.data.localeCompare(b.data));
+  const pg=finPagos(),fim=todayISO.slice(0,7),l=FN.ses.filter(x=>x.pac===pacId&&!semCob(x)&&!pg.has(x.id)&&(x.data<=todayISO||x.data.slice(0,7)<=fim||x.id===sesId)).sort((a,b)=>a.data.localeCompare(b.data));
   if(!l.length){toast('Nenhuma sessão em aberto para '+(p.nome||'esse paciente')+'.');return}
   const marc=new Set(sesId?[sesId]:l.filter(x=>x.data<=todayISO&&x.st!=='ag').map(x=>x.id)),f=$('#dform'),d=$('#dlg'),soma=()=>l.filter(x=>marc.has(x.id)).reduce((t,x)=>t+(Number(x.valor)||0),0);
   f.innerHTML=`<h3 style="margin-bottom:2px">Pagamento</h3><p class="soft" style="margin:0 0 12px">${esc(p.nome||'')}. Marque as sessões que estão sendo pagas.</p>
@@ -1123,7 +1128,7 @@ function finBarras(o){const l=Object.entries(o).filter(x=>x[1]>0).sort((a,b)=>b[
   return `<div style="display:grid;grid-template-columns:minmax(0,max-content) minmax(80px,1fr) max-content;gap:10px 12px;align-items:center">${l.map(([k,v])=>`<span style="font-size:14px">${esc(k)}</span><span title="${esc(k)}: ${brl(v)} (${Math.round(v/tot*100)}%)" style="display:block;height:12px;border-radius:0 4px 4px 0;background:var(--terra);width:${Math.max(2,v/mx*100)}%"></span><b style="font-size:14px;text-align:right">${brl(v)} <span class="soft" style="font-weight:400">${Math.round(v/tot*100)}%</span></b>`).join('')}</div>`}
 const porCat=l=>l.reduce((o,x)=>{const k=x.cat||'Outros';o[k]=(o[k]||0)+(Number(x.valor)||0);return o},{});
 // previsto de entradas de um paciente no mês: sessões já criadas, ou o dia fixo projetado
-function prevPac(p,m){if(p.ativo===false||(p.criado&&m<p.criado.slice(0,7)))return 0;const ses=FN.ses.filter(s=>s.pac===p.id&&(s.data||'').startsWith(m)&&s.st!=='fn');
+function prevPac(p,m){if(p.ativo===false||(p.criado&&m<p.criado.slice(0,7)))return 0;const ses=FN.ses.filter(s=>s.pac===p.id&&(s.data||'').startsWith(m)&&!semCob(s));
   if(p.cobranca==='mensal')return (ses.length||p.dia)?Number(p.pacValor)||0:0;if(ses.length)return somaV(ses);
   if(!p.dia)return 0;const [y,mm]=m.split('-').map(Number),n=new Date(y,mm,0).getDate();let c=0;for(let d=1;d<=n;d++)if(new Date(y,mm-1,d).getDay()===Number(p.dia)&&!fechadoEm(`${m}-${pad(d)}`))c++;return c*valorSessao(p)}
 function finFluxo(a){const cur=todayISO.slice(0,7);let ac=0;const rows=[];for(let i=1;i<=12;i++){const m=a+'-'+pad(i),r=finMes(m);
@@ -1136,7 +1141,7 @@ function finFluxo(a){const cur=todayISO.slice(0,7);let ac=0;const rows=[];for(le
 function finAno(a){const ate=a===todayISO.slice(0,4)?Number(todayISO.slice(5,7)):12;const rows=[];for(let i=1;i<=ate;i++){const m=a+'-'+pad(i),r=finMes(m),pf=somaV(r.ent.filter(x=>x.pac));rows.push({m,pf,out:r.te-pf,te:r.te,ts:r.ts-r.tr,ded:r.tded,tr:r.tr,sal:r.te-r.ts})}while(rows.length>1&&!rows[0].te&&!rows[0].ts)rows.shift();return rows}
 function finRecibo(pacId){const p=pacDe(pacId)||{},pf=FN.perfil||{},pj=pf.tipo==='pj';if(!pf.nome||(pj&&!pf.cnpj)){toast('Antes, preencha seus dados para o recibo.');return finPerfil()}
   const ent=finMes(mes).ent.filter(x=>x.pac===pacId),v=somaV(ent);if(!v){toast('Nenhum pagamento deste paciente neste mês.');return}
-  const ses=FN.ses.filter(s=>s.pac===pacId&&(s.data||'').startsWith(mes)&&s.st!=='fn').sort((a,b)=>a.data.localeCompare(b.data));
+  const ses=FN.ses.filter(s=>s.pac===pacId&&(s.data||'').startsWith(mes)&&!semCob(s)).sort((a,b)=>a.data.localeCompare(b.data));
   const datas=ses.map(s=>parseD(s.data).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})).join(', ');
   const w=window.open('','_blank');if(!w){toast('Libere as janelas do navegador para gerar o recibo.');return}
   const ult=ent.map(x=>x.data).sort().pop()||todayISO,d=parseD(ult).toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});
@@ -1188,11 +1193,11 @@ function vFin(){const dona=finDona();
   const tb=`<div class="tabs2 noprint">${tabs.map(([k,n])=>`<button data-ftab="${k}" class="${finTab===k?'on':''}">${n}</button>`).join('')}</div>`;
   let body='';
   if(finTab==='agenda')body=pendCard()+lembCard()+finAgendaHTML();
-  if(finTab==='ses'){const cor={ag:'background:var(--card);color:var(--soft);box-shadow:inset 0 0 0 1px var(--line)',ok:'background:var(--terrabg);color:var(--terra)',fc:'background:var(--warnbg);color:var(--warn)',fn:'background:var(--line);color:var(--soft);text-decoration:line-through'};
+  if(finTab==='ses'){const cor={ag:'background:var(--card);color:var(--soft);box-shadow:inset 0 0 0 1px var(--line)',ok:'background:var(--terrabg);color:var(--terra)',fc:'background:var(--warnbg);color:var(--warn)',fn:'background:var(--line);color:var(--soft);text-decoration:line-through',is:'background:var(--okbg);color:var(--ok)'};
     body=`<section class="card"><div class="row sp"><h3>Sessões de ${mesNome(mes)}</h3><div class="row noprint"><button data-fact="gerar">Criar sessões do mês</button><button data-fsesn="">Sessão avulsa</button><button class="pri" data-fact="agendar">Agendar sessão</button></div></div>
     <p class="soft" style="margin-top:0">Toque numa data para marcar falta ou mudar o valor.</p>
     ${cob.length?(()=>{const li=x=>`<li style="align-items:flex-start;flex-wrap:wrap"><span class="grow" style="min-width:220px"><b>${esc((x.pac||{}).nome||'(paciente apagado)')}</b> ${sitPill(x)}<br><span class="soft">${x.n} sess${x.n===1?'ão':'ões'} · ${brl(x.dev)} · recebido ${brl(x.rec)}${cobTxt(x.pac)?' · '+cobTxt(x.pac):''}${x.vence?' · vence dia '+Number(x.vence.slice(8)):''}</span>
-      <span class="row" style="gap:6px;margin-top:6px">${x.ses.map(s=>`<button data-fses="${esc(s.id)}" title="${esc(FIN_ST[s.st]||'')}${s.hora?' · '+esc(horaTxt(s.hora))+(s.fim?' às '+esc(horaTxt(s.fim)):''):''}${s.modo==='online'?' · online':s.salaNome?' · '+esc(s.salaNome):''}${s.obs?' · '+esc(s.obs):''}" style="min-height:34px;padding:4px 10px;border:0;border-radius:99px;font-size:13px;font-weight:600;${cor[s.st]||cor.ok}">${esc(s.data.slice(8))}/${esc(s.data.slice(5,7))}${s.st==='fc'?' falta':''}${s.st!=='fn'&&sesPaga(s)&&(x.pac||{}).cobranca!=='mensal'?' ✓':''}</button>`).join('')}<button class="lnk" data-fsesn="${esc(x.k)}">+ sessão</button></span></span>
+      <span class="row" style="gap:6px;margin-top:6px">${x.ses.map(s=>`<button data-fses="${esc(s.id)}" title="${esc(FIN_ST[s.st]||'')}${s.hora?' · '+esc(horaTxt(s.hora))+(s.fim?' às '+esc(horaTxt(s.fim)):''):''}${s.modo==='online'?' · online':s.salaNome?' · '+esc(s.salaNome):''}${s.obs?' · '+esc(s.obs):''}" style="min-height:34px;padding:4px 10px;border:0;border-radius:99px;font-size:13px;font-weight:600;${cor[s.st]||cor.ok}">${esc(s.data.slice(8))}/${esc(s.data.slice(5,7))}${s.st==='fc'?' falta':s.st==='is'?' isenta':''}${!semCob(s)&&sesPaga(s)&&(x.pac||{}).cobranca!=='mensal'?' ✓':''}</button>`).join('')}<button class="lnk" data-fsesn="${esc(x.k)}">+ sessão</button></span></span>
       <span class="row noprint">${x.falta>0.004&&x.pac?cobLink(x.pac,(x.pac.cobranca==='mensal'?[]:cobAbertas(x.ses)),x.falta):''}${x.falta>0.004?`<button class="pri" data-freceber="${esc(x.k)}">Receber ${brl(x.falta)}</button>`:''}${x.rec?`<button data-frec="${esc(x.k)}">Recibo</button>`:''}</span></li>`,dev=cob.filter(x=>x.falta>0.004),ok=cob.filter(x=>!(x.falta>0.004));
       return (dev.length?`<p class="cobg cobg-ab">Em aberto <span>· ${dev.length} paciente${dev.length>1?'s':''}</span></p><ul class="list">${dev.map(li).join('')}</ul>`:'')
       +(ok.length?`<div class="row sp cobg cobg-ok" style="margin-top:${dev.length?'26px':'6px'}"><p style="margin:0">Em dia <span>· ${ok.length} paciente${ok.length>1?'s':''}</span></p><button class="lnk noprint" data-femdia="1">${finEmDia?'Esconder':'Mostrar'}</button></div>${finEmDia?`<ul class="list">${ok.map(li).join('')}</ul>`:''}`:'')})():'<p class="vazio">Nenhuma sessão neste mês. Defina o dia fixo no cadastro dos pacientes e toque em "Criar sessões do mês", ou lance uma por uma.</p>'}
@@ -1465,7 +1470,7 @@ document.addEventListener('change',e=>{if(e.target.id==='flembd'&&finDona()){lem
 const asc=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[;\r\n"]/g,' ').trim();
 function rsLinhas(ano){const pf=FN.perfil||{},ok=[],ruins=[];const ent=lanVis().filter(x=>x.tipo==='entrada'&&x.pac&&(ano?(x.data||'').startsWith(mes.slice(0,4)):(x.data||'').startsWith(mes))&&Number(x.valor)>0).sort((a,b)=>a.data.localeCompare(b.data));
   ent.forEach(x=>{const p=pacDe(x.pac)||{},ben=soDig(p.cpf),pag=soDig(p.pagCpf)||ben;if(!cpfOk(ben)||!cpfOk(pag)){ruins.push(p.nome||'(paciente apagado)');return}
-    const m=(x.data||'').slice(0,7),ses=FN.ses.filter(s=>s.pac===x.pac&&(s.data||'').startsWith(m)&&s.st!=='fn').map(s=>s.data.slice(8)+'/'+s.data.slice(5,7));
+    const m=(x.data||'').slice(0,7),ses=FN.ses.filter(s=>s.pac===x.pac&&(s.data||'').startsWith(m)&&!semCob(s)).map(s=>s.data.slice(8)+'/'+s.data.slice(5,7));
     const desc=asc(`${x.sessoes?x.sessoes+' sessoes':'Atendimento'} de ${pf.servico||'psicanalise'}${ses.length?' em '+ses.join(', '):''}`).slice(0,255);
     ok.push([x.data.split('-').reverse().join('/'),'R01.001.001',pf.ocup||'255',(Number(x.valor)||0).toFixed(2).replace('.',','),'',desc,'PF',pag,ben,'','','','','S',soDig(pf.cpf),''].join(';'))});
   return {ok,ruins:[...new Set(ruins)]}}
@@ -1523,13 +1528,13 @@ const AG_INI=7,AG_FIM=22,AG_PX=44;
 const AG_TONS=['var(--terra)','light-dark(#6f8a55,#9cb886)','light-dark(#5e8299,#8fb0c4)','light-dark(#a8646f,#d39aa3)','light-dark(#a07c2e,#d6b366)','light-dark(#7a6a9a,#ad9fcc)','light-dark(#4f8a86,#86bdb8)','light-dark(#9a6b4f,#c99d80)'];
 function finAgendaHTML(){if(!agSem)agSem=segDe(parseD(mes===todayISO.slice(0,7)?todayISO:mes+'-01'));const dias=[0,1,2,3,4,5].map(i=>addDias(agSem,i)),fimSem=dias[5];
   const ord=FN.pac.slice().sort((a,b)=>(a.criado||'').localeCompare(b.criado||'')||a.id.localeCompare(b.id)),cor=id=>AG_TONS[Math.max(0,ord.findIndex(p=>p.id===id))%AG_TONS.length];
-  const cob={},pago=s=>{if((pacDe(s.pac)||{}).cobranca!=='mensal')return s.st!=='fn'&&sesPaga(s);const m=s.data.slice(0,7);cob[m]=cob[m]||finCob(m);const r=cob[m].find(x=>x.k===s.pac);return r&&r.dev>0&&r.falta<=0.004};
+  const cob={},pago=s=>{if((pacDe(s.pac)||{}).cobranca!=='mensal')return !semCob(s)&&sesPaga(s);const m=s.data.slice(0,7);cob[m]=cob[m]||finCob(m);const r=cob[m].find(x=>x.k===s.pac);return r&&r.dev>0&&r.falta<=0.004};
   const lemb=s=>!!(((FN.notas['lemb_'+s.data]||{}).env||{})[s.pac]);
   const ses=FN.ses.filter(s=>s.data>=dias[0]&&s.data<=fimSem),semHora=[];
   const bloco=s=>{const p=pacDe(s.pac)||{nome:'(paciente apagado)'};let a=hm(s.hora||p.hora);if(a==null){semHora.push(s);return ''}let b=hm(s.fim);if(b==null||b<=a)b=a+50;
     const top=(Math.max(a,AG_INI*60)-AG_INI*60)/60*AG_PX,h=Math.max(22,(Math.min(b,AG_FIM*60)-Math.max(a,AG_INI*60))/60*AG_PX-2),fn=s.st==='fn';
     return `<button data-fses="${esc(s.id)}" title="${esc(nomePac(p))} · ${fmtHm(a)} às ${fmtHm(b)}${s.salaNome?' · '+esc(s.salaNome):''}${s.st!=='ok'?' · '+esc(FIN_ST[s.st]):''}${s.st==='ag'&&sesPassou(s)?' · falta marcar presença':''}${s.conf==='confirmou'?' · confirmou':s.conf==='desmarcou'?' · desmarcou pelo link':''}" style="position:absolute;left:3px;right:3px;top:${top}px;height:${h}px;min-height:0;padding:3px 6px;border:0;border-left:3px solid ${fn?'var(--soft)':cor(s.pac)};border-radius:6px;background:${fn?'var(--off)':`color-mix(in srgb,${cor(s.pac)} 15%,var(--card))`};color:${fn?'var(--soft)':'var(--ink)'};text-align:left;font-size:12px;line-height:1.25;overflow:hidden;${fn?'text-decoration:line-through;':''}${s.st==='ag'&&sesPassou(s)?'outline:2px dashed var(--warn);outline-offset:-2px;':''}">
-      <b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nomePac(p))}</b><span style="white-space:nowrap;color:var(--soft)">${fmtHm(a)}–${fmtHm(b)} ${s.modo==='online'?'💻':s.sala?'🏠':''}${pago(s)?' <span title="pago">$✓</span>':''}${lemb(s)?' <span title="lembrete enviado">🔔</span>':''}${s.st==='fc'?' falta':''}</span></button>`};
+      <b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nomePac(p))}</b><span style="white-space:nowrap;color:var(--soft)">${fmtHm(a)}–${fmtHm(b)} ${s.modo==='online'?'💻':s.sala?'🏠':''}${pago(s)?' <span title="pago">$✓</span>':''}${lemb(s)?' <span title="lembrete enviado">🔔</span>':''}${s.st==='fc'?' falta':s.st==='is'?' isenta':''}</span></button>`};
   const cols=dias.map(d=>{const l=ses.filter(s=>s.data===d).map(bloco).join(''),fc=fechadoEm(d);
     return `<td style="position:relative;vertical-align:top;padding:0;border-left:1px solid var(--line);${d===todayISO?'background:var(--off);':''}">${fc?`<div style="position:absolute;inset:0;background:repeating-linear-gradient(135deg,var(--line) 0 6px,transparent 6px 12px);opacity:.6" title="${esc(fc.motivo||'Casa fechada')}"></div>`:''}
       ${Array.from({length:AG_FIM-AG_INI},(_,i)=>`<div data-fagslot="${d}_${pad(AG_INI+i)}" style="height:${AG_PX}px;border-top:1px solid var(--line);cursor:pointer"></div>`).join('')}${l}${d===todayISO?(()=>{const n=new Date(),m=n.getHours()*60+n.getMinutes();return m>=AG_INI*60&&m<AG_FIM*60?`<div style="position:absolute;left:0;right:0;top:${(m-AG_INI*60)/60*AG_PX}px;border-top:2px solid var(--acc);pointer-events:none"></div>`:''})():''}</td>`}).join('');
