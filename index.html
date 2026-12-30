@@ -1216,11 +1216,88 @@ function finPerfil(){form('Seus dados para os recibos',FF.perfil,Object.assign({
 const finCopiaDias=()=>FN.bk&&FN.bk.em?-daysTo(FN.bk.em):null;
 const finCopiaPede=()=>{if(!finDona()||!FN.ok||!FN.lanOk||!FN.bk||!(FN.pac.length||FN.lan.length))return false;const n=finCopiaDias();return n===null||n>=BACKUP_DIAS};
 const finCopiaAviso=()=>{if(!finCopiaPede())return '';const n=finCopiaDias();return `<div class="banner aviso noprint">💾 ${n===null?'Hora de guardar uma cópia de Minhas finanças.':`Já faz ${n} dias desde a última cópia de Minhas finanças.`} <button class="lnk" data-fact="copia">Baixar minha cópia</button></div>`};
-async function finCopia(){toast('Preparando sua cópia…');const out={formato:'nosso-lugar-fin-2',gerado:new Date().toISOString()},dia=todayISO;
+async function finCopia(){toast('Preparando sua cópia…');const out={formato:'nosso-lugar-fin-2',gerado:new Date().toISOString(),login:fbUser.uid},dia=todayISO;
   try{const base=db.collection('fin').doc(fbUser.uid),pf=await base.collection('perfil').doc('dados').get();out.perfil=pf.exists?pf.data():{};
     for(const [k,c] of [['pacientes','pacientes'],['sessoes','sessoes'],['lancamentos','lancamentos'],['fixas','fixas']])out[k]=toArr(await base.collection(c).get());
     out.notas={};(await base.collection('notas').get()).docs.forEach(d=>out.notas[d.id]=d.data())}catch(e){toast('Não consegui gerar sua cópia agora.');return}
   if(baixar(`minhas-financas-${dia}.json`,JSON.stringify(out,null,1))&&await finPut('perfil','backup',{em:dia}))toast('Cópia baixada. Ela tem dados de pacientes: guarde num lugar só seu.')}
+// Restaurar a cópia: só traz de volta o que está no arquivo e não existe mais. O que existe hoje nunca é alterado nem apagado,
+// mesmo que esteja diferente na cópia, e o que foi lançado depois dela continua. Rodar de novo não duplica nada.
+function finRestEscolher(){let i=$('#frest');if(!i){i=document.createElement('input');i.type='file';i.id='frest';i.accept='.json,application/json';i.hidden=true;document.body.append(i);
+  i.onchange=()=>{const f=i.files[0];i.value='';if(f&&finDona())finRestAbrir(f)}}i.click()}
+const restId=i=>typeof i==='string'&&i.length>0&&i.length<400&&!i.includes('/')&&!/^(\.\.?|__.*__)$/.test(i),restDt=d=>/^\d{4}-\d\d-\d\d$/.test(d);
+async function finRestAtual(){const base=db.collection('fin').doc(fbUser.uid),o={},sv={source:'server'};
+  await Promise.all(['pacientes','sessoes','lancamentos','fixas','notas'].map(async c=>{o[c]=new Map(toArr(await base.collection(c).get(sv)).map(x=>[x.id,x]))}));
+  o.perfil=(await base.collection('perfil').doc('dados').get(sv)).exists;return o}
+// compara a cópia (j) com o que existe hoje (A) e monta a lista do que falta
+function finRestPlano(j,A,salas){const L=k=>(Array.isArray(j[k])?j[k]:[]).filter(x=>x&&restId(x.id)),mapa=k=>new Map(L(k).map(x=>[x.id,x]));
+  const C={pacientes:mapa('pacientes'),sessoes:mapa('sessoes'),lancamentos:mapa('lancamentos'),fixas:mapa('fixas')},it=[],troca={},trocaSes={};let ruins=0;
+  // igual lançado de novo depois da cópia (outro código, mesmo conteúdo): cada um só conta uma vez
+  const usados=new Set(),gemeo=(c,f)=>{for(const x of A[c].values())if(!C[c].has(x.id)&&!usados.has(c+x.id)&&f(x)){usados.add(c+x.id);return x}return null};
+  const add=(g,parte,x,o,t,s,m)=>it.push(Object.assign({g,parte,id:x.id,o,t,s,on:true,mais:[]},m));
+  const nomeP=id=>(C.pacientes.get(id)||A.pacientes.get(id)||{}).nome||'(paciente apagado)',vl=x=>brl(Number(x.valor)||0);
+  for(const x of C.pacientes.values()){if(A.pacientes.has(x.id))continue;if(typeof x.nome!=='string'||!x.nome){ruins++;continue}
+    const cp=soDig(x.cpf),g=gemeo('pacientes',y=>cp&&soDig(y.cpf)?cp===soDig(y.cpf):semAc(y.nome)===semAc(x.nome));
+    if(g){troca[x.id]=g.id;continue}add('Pacientes','pacientes',x,stripId(x),x.nome,x.cpf?'CPF '+fmtCPF(x.cpf):'')}
+  const pac=id=>troca[id]||id||'';
+  for(const x of C.sessoes.values()){if(A.sessoes.has(x.id))continue;if(!restDt(x.data)||typeof x.pac!=='string'){ruins++;continue}
+    const o=Object.assign(stripId(x),{pac:pac(x.pac)}),g=gemeo('sessoes',y=>y.pac===o.pac&&y.data===x.data&&(!x.hora||!y.hora||x.hora===y.hora));let semSala=false;
+    // a reserva da sala é apagada junto com a sessão: a sessão volta, mas a sala precisa ser reservada de novo
+    if(o.avId&&!salas.has(o.avId)){o.avId='';if(o.data>=todayISO){semSala=true;o.sala='';o.salaNome=''}}
+    if(g)trocaSes[x.id]=g.id;
+    add('Sessões','sessoes',x,o,nomeP(x.pac),[fmtD(x.data)+(x.hora?' · '+horaTxt(x.hora):''),FIN_ST[x.st]||'',vl(x)].filter(Boolean).join(' · '),{d:x.data,on:!g,rep:!!g,semSala,pac:o.pac})}
+  const fixIt={};for(const x of C.fixas.values()){if(A.fixas.has(x.id))continue;if(typeof x.desc!=='string'||!x.desc){ruins++;continue}
+    const g=gemeo('fixas',y=>semAc(y.desc)===semAc(x.desc));add('Despesas fixas','fixas',x,stripId(x),x.desc,`${vl(x)} · dia ${x.dia||10}`,{on:!g,rep:!!g});fixIt[x.id]=it[it.length-1]}
+  for(const x of C.lancamentos.values()){const h=A.lancamentos.get(x.id);if(x.removido||(h&&!h.removido))continue;if(!restDt(x.data)){ruins++;continue}
+    const ent=x.tipo==='entrada',o=Object.assign(stripId(x),x.pac?{pac:pac(x.pac)}:{});
+    // mês ainda a pagar de despesa fixa: volta junto com a despesa; se a despesa ainda existe, é ela quem manda
+    if(!h&&x.fixa&&x.pago===false){if(fixIt[x.fixa]){fixIt[x.fixa].mais.push({parte:'lancamentos',id:x.id,o});continue}if(A.fixas.has(x.fixa))continue}
+    const g=gemeo('lancamentos',y=>!y.removido&&(y.tipo==='entrada')===ent&&y.data===x.data&&Math.abs((Number(y.valor)||0)-(Number(x.valor)||0))<.01&&(ent?(y.pac||'')===(o.pac||''):semAc(y.desc)===semAc(x.desc)));
+    add('Entradas e saídas','lancamentos',x,o,ent?(x.pac?nomeP(x.pac):x.desc||'Entrada'):x.desc||'Saída',`${fmtD(x.data)} · ${ent?'entrada':'saída'} de ${vl(x)}`,{d:x.data,on:!g,rep:!!g,pac:o.pac||''})}
+  // notas marcadas como emitidas: soma as marcas que faltam, sem mexer nas de hoje
+  for(const [m,n] of Object.entries(j.notas&&typeof j.notas==='object'?j.notas:{})){if(!/^\d{4}-\d\d$/.test(m)||!n||!n.feitas)continue;const h=(A.notas.get(m)||{}).feitas||{},f={};
+    for(const [k,v] of Object.entries(n.feitas))if(!h[pac(k)])f[pac(k)]=v;const ks=Object.keys(f);
+    if(ks.length)add('Notas marcadas como emitidas','notas',{id:m},Object.assign({},A.notas.has(m)?stripId(A.notas.get(m)):{},{feitas:Object.assign({},f,h)}),mesNome(m),ks.map(nomeP).join(', '),{d:m})}
+  if(!A.perfil&&j.perfil&&j.perfil.nome)add('Seus dados para os recibos','perfil',{id:'dados'},j.perfil,j.perfil.nome,'');
+  it.sort((a,b)=>(a.d||'').localeCompare(b.d||'')||a.t.localeCompare(b.t));
+  const falta=new Set(it.filter(x=>x.parte==='pacientes').map(x=>x.id));it.forEach(x=>{if(x.pac&&!falta.has(x.pac))x.pac=''});
+  return {it,ruins,trocaSes}}
+async function finRestAbrir(f){let j;try{j=JSON.parse(await f.text())}catch(e){toast('Não consegui ler esse arquivo. Escolha o minhas-financas-….json que você baixou aqui.');return}
+  if(j&&j.colecoes){toast('Esse é o backup da casa. Aqui entra o arquivo minhas-financas-….json.');return}
+  if(!j||!/^nosso-lugar-fin-\d+$/.test(j.formato||'')){toast('Esse arquivo não é uma cópia de Minhas finanças.');return}
+  toast('Comparando a cópia com o que você tem hoje…');let P;
+  try{const A=await finRestAtual(),tem=(Array.isArray(j.sessoes)?j.sessoes:[]).some(x=>x&&x.avId),salas=new Set(tem?(await db.collection('avulsas').get({source:'server'})).docs.map(d=>d.id):[]);P=finRestPlano(j,A,salas)}
+  catch(e){toast('Não consegui comparar agora. Confira a internet e tente de novo.');return}
+  const {it}=P,em=new Date(j.gerado||''),quando=isNaN(em)?'':' de '+em.toLocaleDateString('pt-BR'),dono=(j.perfil||{}).nome||'',meu=(FN.perfil||{}).nome||'',outro=j.login?j.login!==fbUser.uid:!!(dono&&meu&&semAc(dono)!==semAc(meu));
+  const gs=['Pacientes','Sessões','Entradas e saídas','Despesas fixas','Notas marcadas como emitidas','Seus dados para os recibos'].map(g=>[g,it.map((x,i)=>[x,i]).filter(([x])=>x.g===g)]).filter(([,l])=>l.length);
+  const f2=$('#dform');f2.innerHTML=`<h3>Restaurar a cópia${esc(quando)}</h3>
+  ${outro?`<div class="banner" style="margin:0">Esta cópia foi feita em outro login${dono?`, com recibos em nome de <b>${esc(dono)}</b>`:''}. Só continue se os dados forem seus.</div>`:''}
+  <p style="margin:0">${it.length?'Isto está na cópia e não existe mais hoje. Desmarque o que você apagou de propósito.':'Tudo o que está nesta cópia ainda existe hoje. Não há nada para restaurar.'}</p>
+  ${it.length?`<div style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 14px 12px">${gs.map(([g,l],n)=>`<div class="row sp" style="margin-top:12px"><b>${g} <span class="soft">· ${l.length}</span></b>${l.length>1?`<button type="button" class="lnk" data-rg="${n}">Marcar ou desmarcar todos</button>`:''}</div>${l.map(([x,i])=>`<label class="cb" style="padding:7px 0;font-weight:400"><input type="checkbox" data-ri="${i}" data-rgi="${n}"${x.on?' checked':''} style="flex:none"><span><b>${esc(x.t)}</b>${x.s?`<br><span class="soft">${esc(x.s)}</span>`:''}${x.mais.length?`<br><span class="soft">com ${x.mais.length} lançamento${x.mais.length>1?'s':''} a pagar</span>`:''}${x.rep?'<br><span class="pill p-warn">parece já lançado de novo</span>':''}${x.semSala?'<br><span class="pill p-warn">volta sem a sala reservada</span>':''}</span></label>`).join('')}`).join('')}</div>`:''}
+  <p class="note" style="margin:0">O que existe hoje fica como está, inclusive o que você lançou ou mudou depois da cópia.${P.ruins?` ${P.ruins} registro${P.ruins>1?'s':''} do arquivo ${P.ruins>1?'estão incompletos e não podem':'está incompleto e não pode'} voltar.`:''}</p>
+  <div class="row sp"><span></span><div class="row"><button type="button" id="fcan">${it.length?'Cancelar':'Fechar'}</button>${it.length?'<button class="pri" type="submit">Restaurar</button>':''}</div></div>`;
+  const dg=$('#dlg'),cx=[...f2.querySelectorAll('[data-ri]')],bt=f2.querySelector('button.pri');$('#fcan').onclick=()=>dg.close();
+  const conta=()=>{if(!bt)return;const n=cx.filter(c=>c.checked).length;bt.disabled=!n;bt.textContent=n?`Restaurar ${n} ite${n>1?'ns':'m'}`:'Restaurar'};
+  // sessão ou entrada de paciente apagado só volta junto com o paciente
+  const liga=c=>{const x=it[c.dataset.ri];if(c.checked&&x.pac)cx.forEach(k=>{const y=it[k.dataset.ri];if(y.parte==='pacientes'&&y.id===x.pac)k.checked=true});
+    if(!c.checked&&x.parte==='pacientes')cx.forEach(k=>{if(it[k.dataset.ri].pac===x.id)k.checked=false})};
+  cx.forEach(c=>c.onchange=()=>{liga(c);conta()});
+  f2.querySelectorAll('[data-rg]').forEach(b=>b.onclick=()=>{const l=cx.filter(c=>c.dataset.rgi===b.dataset.rg),v=!l.every(c=>c.checked);l.forEach(c=>{c.checked=v;liga(c)});conta()});conta();
+  f2.onsubmit=async e=>{e.preventDefault();const sel=cx.filter(c=>c.checked).map(c=>it[c.dataset.ri]);if(!sel.length)return;bt.disabled=true;bt.textContent='Restaurando…';cx.forEach(c=>c.disabled=true);
+    let falhou=false,feitos=0;try{const A=await finRestAtual(),ids=new Set(sel.filter(x=>x.parte==='sessoes').map(x=>x.id)),w=[];
+      for(const x of sel){
+        // confere de novo na hora de gravar: se voltou a existir enquanto a janela estava aberta, não mexe
+        for(const y of [x,...x.mais]){if(y.parte==='perfil'){if(A.perfil)continue}else if(y.parte==='notas'){const h=A.notas.get(y.id);if(h)y.o=Object.assign({},stripId(h),{feitas:Object.assign({},y.o.feitas,h.feitas)})}
+          else{const h=A[y.parte].get(y.id);if(h&&!h.removido)continue}
+          if(Array.isArray(y.o.sesIds))y.o.sesIds=y.o.sesIds.map(s=>!ids.has(s)&&!A.sessoes.has(s)&&P.trocaSes[s]||s);
+          w.push(y)}}
+      // as despesas fixas não podem se lançar sozinhas por cima do que está voltando
+      w.forEach(y=>{if(y.parte==='lancamentos')FN.pend.add(y.id)});
+      const ordem=['perfil','pacientes','lancamentos','sessoes','fixas','notas'];w.sort((a,b)=>ordem.indexOf(a.parte)-ordem.indexOf(b.parte));
+      for(let i=0;i<w.length;i+=400){const lote=w.slice(i,i+400),b=db.batch();lote.forEach(y=>b.set(finRef(y.parte,y.id),y.o));await b.commit();feitos+=lote.length}}
+    catch(er){falhou=true}
+    dg.close();toast(falhou?(feitos?'A internet falhou no meio e só uma parte voltou. Restaure de novo com o mesmo arquivo: nada fica duplicado.':'Não consegui restaurar agora. Nada foi alterado. Tente de novo em instantes.'):`Pronto: ${sel.length} ite${sel.length>1?'ns restaurados':'m restaurado'}.`)};
+  dg.showModal()}
 function vFin(){const dona=finDona();
   if(!dona)return `<h2>Minhas finanças</h2><p class="lead">Esta área está em teste e ainda não foi liberada para você.</p>`;
   finStart();
@@ -1274,7 +1351,7 @@ function vFin(){const dona=finDona();
     <div><table class="stack"><thead><tr><th>Mês</th><th class="n">Recebido de pacientes</th><th class="n">Outras entradas</th><th class="n">Despesas</th><th class="n">Dedutíveis</th><th class="n">Retirada</th><th class="n">Saldo</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${MESES[Number(x.m.slice(5))-1]}</td><td class="n">${brl(x.pf)}</td><td class="n">${brl(x.out)}</td><td class="n">${brl(x.ts)}</td><td class="n">${brl(x.ded)}</td><td class="n">${brl(x.tr)}</td><td class="n"><b>${brl(x.sal)}</b></td></tr>`).join('')}<tr><td><b>Total</b></td><td class="n"><b>${brl(T('pf'))}</b></td><td class="n"><b>${brl(T('out'))}</b></td><td class="n"><b>${brl(T('ts'))}</b></td><td class="n"><b>${brl(T('ded'))}</b></td><td class="n"><b>${brl(T('tr'))}</b></td><td class="n"><b>${brl(T('sal'))}</b></td></tr></tbody></table></div></section>
     <section class="card" style="margin-top:22px"><h3>Para onde foi o dinheiro em ${a}</h3>${finBarras(porCat(saiAno))}</section>`}
   const pf=FN.perfil||{};
-  return top+finCopiaAviso()+stats+tb+body+`<p class="soft noprint" style="margin-top:26px;border-top:1px solid var(--line);padding-top:14px">${pf.nome?`Recibos em nome de <b>${esc(pf.tipo==='pj'?(pf.razao||pf.nome):pf.nome)}</b>`:'Seus dados para os recibos ainda não foram preenchidos'} · <button class="lnk" data-fact="perfil">${pf.nome?'Editar meus dados':'Preencher meus dados'}</button> · <button class="lnk" data-fact="copia" title="O backup geral da clínica não inclui esta área. Guarde sua cópia num lugar seguro.">Baixar minha cópia dos dados</button>${FN.bk&&FN.bk.em?` · última em ${esc(fmtD(FN.bk.em))}`:''}</p>`}
+  return top+finCopiaAviso()+stats+tb+body+`<p class="soft noprint" style="margin-top:26px;border-top:1px solid var(--line);padding-top:14px">${pf.nome?`Recibos em nome de <b>${esc(pf.tipo==='pj'?(pf.razao||pf.nome):pf.nome)}</b>`:'Seus dados para os recibos ainda não foram preenchidos'} · <button class="lnk" data-fact="perfil">${pf.nome?'Editar meus dados':'Preencher meus dados'}</button> · <button class="lnk" data-fact="copia" title="O backup geral da clínica não inclui esta área. Guarde sua cópia num lugar seguro.">Baixar minha cópia dos dados</button>${FN.bk&&FN.bk.em?` · última em ${esc(fmtD(FN.bk.em))}`:''} · <button class="lnk" data-fact="restaurar" title="Traz de volta o que foi apagado, a partir do arquivo da sua cópia.">Restaurar uma cópia</button></p>`}
 const csvC=v=>{const s=String(v??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
 const csvN=v=>(Number(v)||0).toFixed(2).replace('.',',');
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-fact],[data-ftab],[data-frel],[data-femdia],[data-flanf],[data-pst],[data-flan],[data-fpac],[data-fses],[data-fsesn],[data-freceber],[data-frec],[data-ffix],[data-ffixn],[data-fpagar]');if(!b||b.closest('dialog')||!finDona())return;const d=b.dataset;
@@ -1306,6 +1383,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   if(d.fpagar){const x=FN.lan.find(l=>l.id===d.fpagar);if(x)finPut('lancamentos',x.id,Object.assign(stripId(x),{pago:true}));return}
   if(d.fact==='csvano'){const a=mes.slice(0,4);baixar(`resumo-${a}.csv`,'﻿Mês;Recebido de pacientes;Outras entradas;Despesas;Despesas dedutíveis;Retirada;Saldo\n'+finAno(a).map(x=>[MESES[Number(x.m.slice(5))-1],csvN(x.pf),csvN(x.out),csvN(x.ts),csvN(x.ded),csvN(x.tr),csvN(x.sal)].join(';')).join('\n'),'text/csv;charset=utf-8');return}
   if(d.fact==='copia')return finCopia();
+  if(d.fact==='restaurar')return finRestEscolher();
 });
 document.addEventListener('change',async e=>{const k=e.target.dataset&&e.target.dataset.fnota;if(k===undefined||!finDona())return;const cur=Object.assign({},(FN.notas[mes]||{}).feitas||{});if(e.target.checked)cur[k]=todayISO;else delete cur[k];FN.notas[mes]={feitas:cur};render();await finPut('notas',mes,{feitas:cur})});
 /* importar pacientes de planilha: o arquivo é lido só no navegador da sócia */
