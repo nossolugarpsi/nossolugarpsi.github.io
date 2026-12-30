@@ -197,7 +197,7 @@ const AREAS=[
 ];
 const DEF={socias:[],salas:[],fixas:[],checklist:[],atividades:[]};
 
-const S={pedSala:[],recSub:[],liberacoes:[],espera:[],aceites:{},subCham:[],pedidos:[],allRes:[],sublocs:[],subPag:{},manual:[],fechamentos:[],inventario:[],impostos:[],impPag:{},compIdx:{},posts:[],fotos:{},recados:[],recPriv:[],atas:[],avulsas:[],encontros:{},votacoes:[],cotAll:{},insc:[],itens:[],comp:null,dels:{},cfg:null,contas:[],reservas:[],forn:[],cham:[],prazos:[],chk:null,loaded:false,offline:false,readonly:false};
+const S={pedSala:[],recSub:[],liberacoes:[],espera:[],aceites:{},subCham:[],pedidos:[],allRes:[],sublocs:[],subPag:{},manual:[],fechamentos:[],inventario:[],tarefas:[],impostos:[],impPag:{},compIdx:{},posts:[],fotos:{},recados:[],recPriv:[],atas:[],avulsas:[],encontros:{},votacoes:[],cotAll:{},insc:[],itens:[],comp:null,dels:{},cfg:null,contas:[],reservas:[],forn:[],cham:[],prazos:[],chk:null,loaded:false,offline:false,readonly:false};
 let unComp=null,unCot=null, db=null, mes=todayISO.slice(0,7), sala=null, unChk=null;
 let me='',viewAs='',fbUser=null,myEmail='',isAdmin=false;try{viewAs=localStorage.getItem('nl-veras')||''}catch(e){}
 const linkedSocia=()=>socias().find(s=>(s.email||'').trim().toLowerCase()===myEmail);
@@ -672,6 +672,28 @@ function atividades(){
     </section>
   </div>`;
 }
+// Tarefas avulsas: o que aparece de vez em quando e não está no checklist nem nas atividades (molhar as plantas no recesso).
+// quem vazio = quem puder. Quem fez e quando ficam em feitoPor/feitoEm, sem mexer no combinado (quem/data).
+const tarAbertas=()=>S.tarefas.filter(t=>!t.feito).sort((a,b)=>(a.data||'9').localeCompare(b.data||'9')||(a.em||'').localeCompare(b.em||''));
+const tarPrazo=t=>!t.data?'':t.data===todayISO?' · <b style="color:var(--terra)">hoje</b>':` · para ${esc(fmtD(t.data))}`;
+function tarForm(t){
+  const f=!!(t&&t.feito),v=t?{titulo:t.titulo,quem:f?t.feitoPor:t.quem,data:f?t.feitoEm:t.data,feito:f}:{quem:me};
+  form(t?'Editar tarefa':'Adicionar tarefa',F.tarefa,v,o=>{
+    if(!o.titulo){toast('Escreva o que é a tarefa.');return false}
+    if(o.feito&&o.data>todayISO){toast('Se já foi feita, a data não pode ser depois de hoje.');return false}
+    const n=Object.assign({por:me||'',em:new Date().toISOString()},t?stripId(t):{},{titulo:o.titulo,feito:o.feito});
+    if(o.feito){n.feitoPor=o.quem||me||'';n.feitoEm=o.data||todayISO;if(!t){n.quem=o.quem;n.data=o.data}}
+    else{if(!f||o.quem!==v.quem)n.quem=o.quem;if(!f||o.data!==v.data)n.data=o.data;n.feitoPor='';n.feitoEm=''}
+    return put('tarefas',t?t.id:uid(),n)},t?()=>del('tarefas',t.id):null);
+}
+function tarCasa(){
+  const ou=tarAbertas().filter(t=>t.quem&&t.quem!==me),fe=S.tarefas.filter(t=>t.feito&&(t.feitoEm||'').startsWith(mes)).sort((a,b)=>(b.feitoEm||'').localeCompare(a.feitoEm||''));
+  const ed=t=>`<button class="lnk" data-tared="${esc(t.id)}" aria-label="Editar ${esc(t.titulo)}">Editar</button>`;
+  return `<section class="card"><h3>Tarefas avulsas da casa</h3><p class="soft" style="margin-top:-6px">O que não está no checklist, mas alguém cuidou. Todas as sócias veem.</p>
+  ${ou.length?`<p style="margin:14px 0 0;font-weight:600">Com outras sócias</p><ul class="list">${ou.map(t=>`<li>${av(t.quem,30)}<span class="grow">${esc(t.titulo)}<br><span class="soft">${esc(t.quem)}${tarPrazo(t)}</span></span>${ed(t)}</li>`).join('')}</ul>`:''}
+  <p style="margin:14px 0 0;font-weight:600">Feitas em ${mesNome(mes)}</p>
+  ${fe.length?`<ul class="list">${fe.map(t=>`<li>${av(t.feitoPor,30)}<span class="grow">${esc(t.titulo)}<br><span class="soft">${esc(t.feitoPor||'alguém')} · ${esc(fmtD(t.feitoEm))}</span></span>${ed(t)}</li>`).join('')}</ul>`:'<p class="empty">Nada registrado neste mês.</p>'}</section>`;
+}
 function vMinha(){
   if(!me)return '<h2>Minha página</h2><p class="lead">Ainda não sei quem você é.</p>';
   const k=qKey(parseD(mes+'-01')),eu=socias().find(x=>x.nome===me)||{};
@@ -697,16 +719,18 @@ function vMinha(){
     else if(a.id==='for'){n=S.cham.filter(x=>x.status!=='feito').length;t=n?`${n} pendência${n>1?'s':''} de manutenção`:'nenhuma pendência';h='#fornecedores'}
     else if(a.id==='doc'){n=S.prazos.filter(p=>p.venc&&daysTo(p.venc)<=(Number(p.aviso)||60)).length;t=n?`${n} prazo${n>1?'s':''} chegando`:'nenhum prazo próximo';h='#prazos'}
     else t='ver a atividade';return {a,n,t,h}});
-  const nt=itens.filter(i=>!feitos[i.id]).length+ch.length+impM.filter(i=>!i.pg).length+atTar.filter(x=>x.n).length;
+  const tar=tarAbertas().filter(t=>!t.quem||t.quem===me);
+  const nt=itens.filter(i=>!feitos[i.id]).length+ch.length+tar.filter(t=>t.quem).length+impM.filter(i=>!i.pg).length+atTar.filter(x=>x.n).length;
   const hoje=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
   return `<div class="hello"><label style="position:relative;cursor:pointer" title="Trocar foto">${av(me,84)}<input type="file" id="fotoin" accept="image/*" hidden><span style="position:absolute;right:-2px;bottom:-2px;background:var(--card);border:1px solid var(--line);border-radius:99px;font-size:12px;padding:1px 7px;color:var(--soft)">foto</span></label><div class="grow"><div class="dt">${hoje}</div><h2>Olá, ${esc(me.split(' ')[0])}</h2><p class="soft" style="margin:4px 0 0;font-size:15px">${nt?`Você tem <b style="color:var(--terra)">${nt}</b> coisa${nt>1?'s':''} para fazer em ${mesNome(mes)}.`:`Nada pendente com você em ${mesNome(mes)}.`}</p></div>${mnav()}</div>
   <div class="col1">
     ${(()=>{const l=S.pedSala.filter(p=>p.para===me);const sn=id=>(((cfg().salas||[]).find(z=>z.id===id)||{}).nome)||'';return l.length?`<section class="card hero"><h3>Pedidos de uso da sua sala</h3><ul class="list">${l.map(p=>`<li><span class="grow"><b>${esc(p.de)}</b> pede ${DIASL[p.dia]} às ${esc(p.hora)}h<br><span class="soft">${esc(sn(p.sala))}${p.obs?' · '+esc(p.obs):''}</span></span><button class="lnk" style="color:var(--ok)" data-psok="${esc(p.id)}">Aceitar</button><button class="lnk" style="color:var(--soft)" data-psno="${esc(p.id)}">Recusar</button></li>`).join('')}</ul></section>`:''})()}
-    <section class="card hero"><h3>Suas tarefas</h3>
-      ${itens.length||ch.length||tem('comp')||atTar.length?`<ul class="list" data-recolhe="tar">${atTar.map(x=>`<li><span class="grow"><b style="font-weight:600">${esc(x.a.nome)}</b><br><span class="soft">${x.n?'':'✓ '}${esc(x.t)}</span></span><a href="${x.h}" style="color:var(--acc)">abrir</a></li>`).join('')}${itens.map(i=>{const f=feitos[i.id];return `<li class="${f?'done':''}"><label class="chk"><input type="checkbox" data-chk="${esc(i.id)}"${f?' checked':''}><span class="grow"><span class="t">${esc(i.texto)}</span><br><span class="soft">${esc(ativNome(i.area))}${f?' · feito em '+esc(fmtD(f.em)):''}</span></span></label></li>`}).join('')}
+    <section class="card hero"><div class="row sp"><h3>Suas tarefas</h3><button data-act="nova-tarefa">Adicionar tarefa</button></div>
+      ${itens.length||ch.length||tar.length||tem('comp')||atTar.length?`<ul class="list" data-recolhe="tar">${tar.map(t=>`<li><label class="chk"><input type="checkbox" data-tarok="${esc(t.id)}"><span class="grow"><span class="t">${esc(t.titulo)}</span><br><span class="soft">${t.quem?'tarefa avulsa':'quem puder'}${tarPrazo(t)}</span></span></label><button class="lnk" data-tared="${esc(t.id)}" aria-label="Editar ${esc(t.titulo)}">Editar</button></li>`).join('')}${atTar.map(x=>`<li><span class="grow"><b style="font-weight:600">${esc(x.a.nome)}</b><br><span class="soft">${x.n?'':'✓ '}${esc(x.t)}</span></span><a href="${x.h}" style="color:var(--acc)">abrir</a></li>`).join('')}${itens.map(i=>{const f=feitos[i.id];return `<li class="${f?'done':''}"><label class="chk"><input type="checkbox" data-chk="${esc(i.id)}"${f?' checked':''}><span class="grow"><span class="t">${esc(i.texto)}</span><br><span class="soft">${esc(ativNome(i.area))}${f?' · feito em '+esc(fmtD(f.em)):''}</span></span></label></li>`}).join('')}
       ${tem('comp')?`<li><span class="grow">Compras do mês<br><span class="soft">${compF?compF+' ite'+(compF>1?'ns':'m')+' faltando':'tudo comprado'}</span></span><a href="#compras" style="color:var(--acc)">abrir lista</a></li>`:''}
       ${ch.map(x=>`<li><span class="grow">${esc(x.titulo)}<br><span class="soft">pendência de manutenção</span></span><button class="lnk" style="color:var(--acc)" data-feito="${esc(x.id)}">Resolvido</button></li>`).join('')}</ul>`:'<p class="vazio">Nenhuma tarefa com você neste mês. Aproveite o respiro.</p>'}
     </section>
+    ${tarCasa()}
     <div style="display:grid;gap:18px;align-content:start">
       ${(()=>{const l=S.posts.filter(p=>p.autora===me&&p.status!=='postado'&&(!p.data||p.data>=todayISO)).sort((a,b)=>(a.data||'9').localeCompare(b.data||'9'));return l.length?`<section class="card"><div class="row sp"><h3>Seus posts</h3><a class="soft" href="#insta">instagram</a></div><ul class="list">${l.map(p=>`<li><span class="grow">${esc(p.titulo||'')}<br><span class="soft">${p.data?esc(fmtD(p.data)):'sem data'} · ${esc(p.tipo||'')}</span></span>${stPill(p.status)}</li>`).join('')}</ul></section>`:''})()}
       ${(()=>{const eu=meuId();const l=privVis().filter(x=>!x.mine).sort((a,b)=>(b.em||'').localeCompare(a.em||'')).slice(0,5);return l.length?`<section class="card hero"><div class="row sp"><h3>Recados para você</h3><a href="#mural" style="color:var(--acc)">mural</a></div><ul class="list">${l.map(x=>`<li style="align-items:flex-start">${av(x.por,30)}<span class="grow"><span style="white-space:pre-wrap">${esc(x.texto)}</span><br><span class="soft">${esc(x.por||'')} · ${esc(fmtDH(x.em))}</span></span></li>`).join('')}</ul></section>`:''})()}
@@ -769,6 +793,7 @@ function editCfgList(key,idx,title,fields,blank){
   form(title,fields,cur||blank||{},async o=>{if(cur)list[idx]=Object.assign({},cur,o);else list.push(Object.assign({id:uid()},o));return saveCfg(c)},cur?async()=>{list.splice(idx,1);await saveCfg(c)}:null);
 }
 const F={
+  tarefa:[{k:'titulo',l:'O que é',req:1,ph:'Ex.: molhar as plantas'},{k:'quem',l:'Quem faz',t:'select',get o(){return optsSocias('Quem puder')}},{k:'data',l:'Data (opcional)',t:'date'},{k:'feito',l:'Já foi feita (só registrar)',t:'checkbox'}],
   sub:[{k:'nome',l:'Nome da psicóloga',req:1},{k:'contato',l:'Telefone ou e-mail'},{k:'socia',l:'Sublocou a sala de',t:'select',get o(){return isAdmin?optsSocias():[me]}},{k:'sala',l:'Sala',t:'select',get o(){return (cfg().salas||[]).map(x=>[x.id,x.nome])}},{k:'cobranca',l:'Como cobra',t:'select',o:[['hora','Por hora (horários fixos da agenda)'],['mes','Valor fixo por mês']]},{k:'valor',l:'Valor (R$ por hora ou por mês)',t:'number'},{k:'inicio',l:'Começou em',t:'date'},{k:'email',l:'E-mail de acesso ao sistema (opcional)',ph:'Deixe vazio se ela não for entrar'},{k:'obs',l:'Observação',t:'textarea'},{k:'abate',l:'Descontar do valor os horários que ela liberar',t:'checkbox'},{k:'encerrada',l:'Sublocação encerrada (libera os horários dela e tira o acesso)',t:'checkbox'}],
   manual:[{k:'titulo',l:'Assunto',req:1,ph:'Ex.: Senha do wi-fi'},{k:'cat',l:'Grupo',t:'select',o:MAN_CATS},{k:'texto',l:'Informação',t:'textarea'}],
   fechamento:[{k:'inicio',l:'Fecha em',t:'date',req:1},{k:'fim',l:'Até (deixe vazio se for um dia só)',t:'date'},{k:'motivo',l:'Motivo',req:1,ph:'Ex.: Recesso de fim de ano'}],
@@ -793,6 +818,8 @@ document.addEventListener('click',async e=>{
   const d=b.dataset;
   if(d.mes){mes=addMes(mes,Number(d.mes));if(!subMode)subChk();render();return}
   if(d.subtab&&subMode){subTab=d.subtab;render();scrollTo(0,0);return}
+  if(d.tarok){const t=S.tarefas.find(x=>x.id===d.tarok);if(!t)return;if(await put('tarefas',t.id,Object.assign({},stripId(t),{feito:true,feitoPor:me||'',feitoEm:todayISO})))toast('Feito! Ficou registrado em Tarefas avulsas da casa.');else b.checked=false;return}
+  if(d.tared){const t=S.tarefas.find(x=>x.id===d.tared);if(t)tarForm(t);return}
   if(d.chk!==undefined&&b.type==='checkbox'){
     const ref=db&&db.doc('checklist/'+mes);const id=d.chk;
     const cur=JSON.parse(JSON.stringify((S.chk&&S.chk.feitos)||{}));
@@ -906,7 +933,7 @@ document.addEventListener('click',async e=>{
     case 'nova-avulsa':{if(!subMode)return;
       return form('Reservar uma data',F.avulsa,{sala:subSala||S.subA.sala,data:todayISO,hora:'08',dur:1},async o=>{if(!o.data){toast('Escolha a data.');return false}if(o.data<todayISO){toast('Essa data já passou.');return false}if(DOW(o.data)===7){toast('Domingo não está na agenda.');return false}{const fc=fechadoEm(o.data);if(fc){toast('A casa está fechada nesse dia: '+(fc.motivo||'fechamento')+'.');return false}}if(Number(o.hora)+Math.max(1,Number(o.dur)||1)>22){toast('A agenda vai até as 22h. Diminua as horas ou comece mais cedo.');return false}
         const c=conflitoAvulsa(o);if(c){toast('Não deu: '+c+'.');return false}if(await put('avulsas',uid(),Object.assign({},o,{socia:S.subA.socia,sub:S.subA.subId,nome:S.subA.nome,dur:Math.max(1,Number(o.dur)||1)})))toast('Reserva feita. '+(donaSala(o.sala)||S.subA.socia)+' vê na agenda.');else return false})}
-    case 'backup':{toast('Preparando o backup…');const cols=['contas','reservas','fornecedores','chamados','prazos','checklist','cotas','compras','itensCompra','inscricoes','delegacoes','recados','atas','avulsas','encontros','votacoes','sublocs','subAcesso','subPag','liberacoes','esperaSub','pedidosSub','pedidosSala','recSub','aceites','compIdx','manual','inventario','fechamentos','posts','fotos','impostos','impPag'];const out={};
+    case 'backup':{toast('Preparando o backup…');const cols=['contas','reservas','fornecedores','chamados','prazos','checklist','cotas','compras','itensCompra','inscricoes','delegacoes','recados','atas','avulsas','encontros','votacoes','sublocs','subAcesso','subPag','liberacoes','esperaSub','pedidosSub','pedidosSala','recSub','aceites','compIdx','manual','inventario','fechamentos','posts','fotos','impostos','impPag','tarefas'];const out={};
       // as regras só deixam abrir config/geral pelo nome; listar a coleção config inteira é recusado
       try{const g=await db.doc('config/geral').get();out.config=g.exists?{geral:g.data()}:{};for(const c of cols){const sn=await (c==='recados'?db.collection(c).where('para','==',''):db.collection(c)).get();out[c]={};sn.docs.forEach(d=>out[c][d.id]=d.data())}const dia=todayISO;if(baixar(`backup-nosso-lugar-${dia}.json`,JSON.stringify({formato:'nosso-lugar-backup-1',gerado:new Date().toISOString(),colecoes:out},null,1))&&isAdmin&&await write(()=>db.doc('config/geral').update({ultimoBackup:dia})))toast('Backup baixado. Guarde o arquivo num lugar seguro.')}catch(e){toast('Não consegui gerar o backup agora.')}return}
     case 'csv-caixa':{const ano=d.ano||mes.slice(0,4);const rows=caixaAno(ano);const n=v=>String((Number(v)||0).toFixed(2)).replace('.',',');
@@ -920,6 +947,7 @@ document.addEventListener('click',async e=>{
     case 'nova-sala':return editCfgList('salas',null,'Nova sala',[{k:'nome',l:'Nome da sala',req:1},{k:'resp',l:'Sócia responsável',t:'select',get o(){return optsSocias('—')}}]);
     case 'nova-fixa':return editCfgList('fixas',null,'Nova conta fixa',[{k:'desc',l:'Conta',req:1},{k:'valor',l:'Valor habitual (R$)',t:'number'},{k:'dia',l:'Dia do vencimento',t:'number',d:10},{k:'desde',l:'Primeiro mês (opcional)',t:'month'},{k:'ate',l:'Último mês (opcional)',t:'month'}]);
     case 'novo-item':return editCfgList('checklist',null,'Novo item do checklist',[{k:'texto',l:'Tarefa',req:1},{k:'area',l:'Atividade',t:'select',get o(){return [['','geral'],...ativs().map(a=>[a.id,a.nome])]}}]);
+    case 'nova-tarefa':return tarForm();
     case 'nova-ativ':return editCfgList('atividades',null,'Nova atividade',[{k:'nome',l:'Atividade',req:1,ph:'Ex.: Marketing Instagram'}]);
     case 'copiar-tri':{const prev=(S.dels[qAdd(tri,-1)]||{}).atrib;if(!prev){toast('O trimestre anterior está vazio.');return}await put('delegacoes',tri,{atrib:Object.assign({},prev)});toast('Copiado do trimestre anterior.');return}
     case 'gerar':{
@@ -1708,7 +1736,7 @@ function startData(){
   migraRecados();sub('atas','atas');sub('avulsas','avulsas');sub('votacoes','votacoes');
   unsubs.push(db.collection('encontros').onSnapshot(s=>{const o={};s.docs.forEach(d=>o[d.id]=d.data());S.encontros=o;render()},()=>{}));
   unsubs.push(db.collection('cotas').onSnapshot(s=>{const o={};s.docs.forEach(d=>o[d.id]=d.data());S.cotAll=o;render()},()=>{}));
-  sub('contas','contas');sub('reservas','reservas');sub('fornecedores','forn');sub('chamados','cham');sub('prazos','prazos');sub('inscricoes','insc');sub('itensCompra','itens');
+  sub('contas','contas');sub('reservas','reservas');sub('fornecedores','forn');sub('chamados','cham');sub('prazos','prazos');sub('inscricoes','insc');sub('itensCompra','itens');sub('tarefas','tarefas');
   unsubs.push(db.collection('delegacoes').onSnapshot(s=>{const o={};s.docs.forEach(d=>o[d.id]=d.data());S.dels=o;render()},()=>{}));
   subChk();
 }
