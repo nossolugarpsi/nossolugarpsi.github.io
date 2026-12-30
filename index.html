@@ -370,7 +370,7 @@ function render(){
   let pre='';
   {const n=pendencias();if(n.total&&me){const p=[];if(n.sub)p.push(`${n.sub} pedido${n.sub>1?'s':''} de horário de sublocatária`);if(n.esp)p.push(`${n.esp} na lista de espera`);if(n.sala)p.push(`${n.sala} pedido${n.sala>1?'s':''} de uso da sua sala`);pre+=`<div class="banner aviso">🔔 Você tem ${p.join(', ')} esperando resposta. <a href="#${n.esp?'sublocacoes':'minha'}">Responder</a></div>`}
    try{if(navigator.setAppBadge){n.total?navigator.setAppBadge(n.total):navigator.clearAppBadge()}}catch(e){}}
-  if(r!=='ajustes')pre+=avisoBackup();
+  if(r!=='ajustes'&&!(r==='meufin'&&finCopiaPede()))pre+=avisoBackup();
   if(S.offline)pre+='<div class="banner">Não consegui buscar os dados agora. O que aparece pode estar desatualizado.</div>';
   if(S.readonly)pre+='<div class="banner">Você está vendo em modo de leitura: suas alterações não serão salvas.</div>';
   if(S.loaded&&!socias().length&&r!=='ajustes')pre+='<div class="banner">Comece em <a href="#ajustes">Ajustes</a>: cadastre as sócias e as salas.</div>';
@@ -741,7 +741,7 @@ function ajustes(){
   const c=cfg();const hoje=new Date();const prox=new Date(hoje.getFullYear(),hoje.getMonth()+3,1);
   return `<h2>Ajustes</h2><p class="lead">O que vale para todas: sócias, salas, contas fixas, o checklist do mês e a lista de atividades.${isAdmin?'':' Só a administradora pode alterar.'}</p>
   <div class="grid${isAdmin?'':' ro'}">${acessos()}
-    <section class="card hero"><h3>Backup</h3><p class="soft" style="margin-top:-6px">Baixa os dados da casa num arquivo. Guarde num lugar seguro; uma vez por mês o sistema avisa. Minhas finanças, que é particular de cada uma, não entra.</p><p class="soft">${c.ultimoBackup?`Último backup: <b>${esc(fmtD(c.ultimoBackup))}</b>`:'Nenhum backup registrado ainda.'}</p><button class="pri" data-act="backup">Baixar backup agora</button></section>
+    <section class="card hero"><h3>Backup</h3><p class="soft" style="margin-top:-6px">Baixa os dados da casa num arquivo. Guarde num lugar seguro; uma vez por mês o sistema avisa. Minhas finanças não entra: cada uma baixa a sua cópia lá.</p><p class="soft">${c.ultimoBackup?`Último backup: <b>${esc(fmtD(c.ultimoBackup))}</b>`:'Nenhum backup registrado ainda.'}</p><button class="pri" data-act="backup">Baixar backup agora</button></section>
     <section class="card"><div class="row sp"><h3>Sócias</h3><button data-act="nova-socia">Adicionar</button></div>
       ${c.socias.length?`<ul class="list">${c.socias.map((s,i)=>`<li>${av(s.nome)}<span class="grow">${esc(s.nome)}<br><span class="soft">${(()=>{const c=cotaDe(s,s.desde||mes);return c?`cota ${brl(c.total)}${s.desde?' desde '+esc(mesNome(s.desde)):''}`:'sem cota'})()}</span></span><button class="lnk" data-socia="${i}">Editar</button></li>`).join('')}</ul>`:'<p class="empty">Nenhuma sócia cadastrada.</p>'}
     </section>
@@ -954,14 +954,15 @@ const FIN_ST={ag:'Agendada',ok:'Realizada',fc:'Falta cobrada',fn:'Falta não cob
 // isenta: a sessão aconteceu, mas não é cobrada (não entra em devido, a receber nem recibo)
 const semCob=s=>s.st==='fn'||s.st==='is';
 const FN={uid:'',pac:[],lan:[],notas:{},ses:[],fix:[],perfil:{},ok:false,lanOk:false,fixOk:false,pend:new Set()};let finTab='agenda',finRel='cont',finEmDia=true,finLanF='t';
-function finStart(){if(!db||!fbUser||FN.uid===fbUser.uid)return;const u=fbUser.uid,base=db.collection('fin').doc(u);Object.assign(FN,{uid:u,migAg:0,ok:false,lanOk:false,fixOk:false,erro:0,pac:[],lan:[],notas:{},ses:[],fix:[],perfil:{},pend:new Set(),conf:[],sesOk:false});
+function finStart(){if(!db||!fbUser||FN.uid===fbUser.uid)return;const u=fbUser.uid,base=db.collection('fin').doc(u);Object.assign(FN,{uid:u,bk:null,migAg:0,ok:false,lanOk:false,fixOk:false,erro:0,pac:[],lan:[],notas:{},ses:[],fix:[],perfil:{},pend:new Set(),conf:[],sesOk:false});
   const l=[base.collection('pacientes').onSnapshot(s=>{FN.pac=toArr(s);FN.ok=true;render()},()=>{FN.erro=1;render()}),
   base.collection('lancamentos').onSnapshot(s=>{FN.lan=toArr(s);FN.lanOk=true;render()},()=>{}),
   base.collection('notas').onSnapshot(s=>{const o={};s.docs.forEach(d=>o[d.id]=d.data());FN.notas=o;render()},()=>{}),
   base.collection('sessoes').onSnapshot(s=>{FN.ses=toArr(s);FN.sesOk=true;confAplicar();render()},()=>{}),
   db.collection('confirma').where('dono','==',u).onSnapshot(s=>{FN.conf=toArr(s);confAplicar();render()},()=>{}),
   base.collection('fixas').onSnapshot(s=>{FN.fix=toArr(s);FN.fixOk=true;render()},()=>{}),
-  base.collection('perfil').doc('dados').onSnapshot(s=>{FN.perfil=s.exists?s.data():{};render()},()=>{})];
+  base.collection('perfil').doc('dados').onSnapshot(s=>{FN.perfil=s.exists?s.data():{};render()},()=>{}),
+  base.collection('perfil').doc('backup').onSnapshot(s=>{FN.bk=s.exists?s.data():{};render()},()=>{})];
   dataUnsubs.push(()=>{l.forEach(f=>f());FN.uid=''})}
 const finRef=(parte,id)=>db.collection('fin').doc(fbUser.uid).collection(parte).doc(id);
 const finPut=(parte,id,o)=>write(()=>finRef(parte,id).set(o));
@@ -1182,6 +1183,15 @@ function finPerfil(){form('Seus dados para os recibos',FF.perfil,Object.assign({
   for(const k of ['cnpjPf','cnpj'])if(o[k]&&!cnpjOk(o[k])){toast('Esse CNPJ não parece válido. Confira os números.');return false}
   if(o.tipo==='pj'&&(!o.cnpj||!o.razao)){toast('Para emitir como empresa, preencha a razão social e o CNPJ.');return false}
   o.cpf=o.cpf?fmtCPF(o.cpf):'';o.cnpjPf=o.cnpjPf?fmtCNPJ(o.cnpjPf):'';o.cnpj=o.cnpj?fmtCNPJ(o.cnpj):'';return finPut('perfil','dados',o)})}
+// Cópia particular de Minhas finanças: a data da última fica em fin/{login}/perfil/backup, que só a dona lê
+const finCopiaDias=()=>FN.bk&&FN.bk.em?-daysTo(FN.bk.em):null;
+const finCopiaPede=()=>{if(!finDona()||!FN.ok||!FN.lanOk||!FN.bk||!(FN.pac.length||FN.lan.length))return false;const n=finCopiaDias();return n===null||n>=BACKUP_DIAS};
+const finCopiaAviso=()=>{if(!finCopiaPede())return '';const n=finCopiaDias();return `<div class="banner aviso noprint">💾 ${n===null?'Hora de guardar uma cópia de Minhas finanças.':`Já faz ${n} dias desde a última cópia de Minhas finanças.`} <button class="lnk" data-fact="copia">Baixar minha cópia</button></div>`};
+async function finCopia(){toast('Preparando sua cópia…');const out={formato:'nosso-lugar-fin-2',gerado:new Date().toISOString()},dia=todayISO;
+  try{const base=db.collection('fin').doc(fbUser.uid),pf=await base.collection('perfil').doc('dados').get();out.perfil=pf.exists?pf.data():{};
+    for(const [k,c] of [['pacientes','pacientes'],['sessoes','sessoes'],['lancamentos','lancamentos'],['fixas','fixas']])out[k]=toArr(await base.collection(c).get());
+    out.notas={};(await base.collection('notas').get()).docs.forEach(d=>out.notas[d.id]=d.data())}catch(e){toast('Não consegui gerar sua cópia agora.');return}
+  if(baixar(`minhas-financas-${dia}.json`,JSON.stringify(out,null,1))&&await finPut('perfil','backup',{em:dia}))toast('Cópia baixada. Ela tem dados de pacientes: guarde num lugar só seu.')}
 function vFin(){const dona=finDona();
   if(!dona)return `<h2>Minhas finanças</h2><p class="lead">Esta área está em teste e ainda não foi liberada para você.</p>`;
   finStart();
@@ -1235,7 +1245,7 @@ function vFin(){const dona=finDona();
     <div><table class="stack"><thead><tr><th>Mês</th><th class="n">Recebido de pacientes</th><th class="n">Outras entradas</th><th class="n">Despesas</th><th class="n">Dedutíveis</th><th class="n">Retirada</th><th class="n">Saldo</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${MESES[Number(x.m.slice(5))-1]}</td><td class="n">${brl(x.pf)}</td><td class="n">${brl(x.out)}</td><td class="n">${brl(x.ts)}</td><td class="n">${brl(x.ded)}</td><td class="n">${brl(x.tr)}</td><td class="n"><b>${brl(x.sal)}</b></td></tr>`).join('')}<tr><td><b>Total</b></td><td class="n"><b>${brl(T('pf'))}</b></td><td class="n"><b>${brl(T('out'))}</b></td><td class="n"><b>${brl(T('ts'))}</b></td><td class="n"><b>${brl(T('ded'))}</b></td><td class="n"><b>${brl(T('tr'))}</b></td><td class="n"><b>${brl(T('sal'))}</b></td></tr></tbody></table></div></section>
     <section class="card" style="margin-top:22px"><h3>Para onde foi o dinheiro em ${a}</h3>${finBarras(porCat(saiAno))}</section>`}
   const pf=FN.perfil||{};
-  return top+stats+tb+body+`<p class="soft noprint" style="margin-top:26px;border-top:1px solid var(--line);padding-top:14px">${pf.nome?`Recibos em nome de <b>${esc(pf.tipo==='pj'?(pf.razao||pf.nome):pf.nome)}</b>`:'Seus dados para os recibos ainda não foram preenchidos'} · <button class="lnk" data-fact="perfil">${pf.nome?'Editar meus dados':'Preencher meus dados'}</button> · <button class="lnk" data-fact="copia" title="O backup geral da clínica não inclui esta área. Guarde sua cópia num lugar seguro.">Baixar minha cópia dos dados</button></p>`}
+  return top+finCopiaAviso()+stats+tb+body+`<p class="soft noprint" style="margin-top:26px;border-top:1px solid var(--line);padding-top:14px">${pf.nome?`Recibos em nome de <b>${esc(pf.tipo==='pj'?(pf.razao||pf.nome):pf.nome)}</b>`:'Seus dados para os recibos ainda não foram preenchidos'} · <button class="lnk" data-fact="perfil">${pf.nome?'Editar meus dados':'Preencher meus dados'}</button> · <button class="lnk" data-fact="copia" title="O backup geral da clínica não inclui esta área. Guarde sua cópia num lugar seguro.">Baixar minha cópia dos dados</button>${FN.bk&&FN.bk.em?` · última em ${esc(fmtD(FN.bk.em))}`:''}</p>`}
 const csvC=v=>{const s=String(v??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
 const csvN=v=>(Number(v)||0).toFixed(2).replace('.',',');
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-fact],[data-ftab],[data-frel],[data-femdia],[data-flanf],[data-pst],[data-flan],[data-fpac],[data-fses],[data-fsesn],[data-freceber],[data-frec],[data-ffix],[data-ffixn],[data-fpagar]');if(!b||b.closest('dialog')||!finDona())return;const d=b.dataset;
@@ -1266,7 +1276,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   if(d.fact==='rsmes'||d.fact==='rsano')return finReceitaSaude(d.fact==='rsano');
   if(d.fpagar){const x=FN.lan.find(l=>l.id===d.fpagar);if(x)finPut('lancamentos',x.id,Object.assign(stripId(x),{pago:true}));return}
   if(d.fact==='csvano'){const a=mes.slice(0,4);baixar(`resumo-${a}.csv`,'﻿Mês;Recebido de pacientes;Outras entradas;Despesas;Despesas dedutíveis;Retirada;Saldo\n'+finAno(a).map(x=>[MESES[Number(x.m.slice(5))-1],csvN(x.pf),csvN(x.out),csvN(x.ts),csvN(x.ded),csvN(x.tr),csvN(x.sal)].join(';')).join('\n'),'text/csv;charset=utf-8');return}
-  if(d.fact==='copia')return baixar(`minhas-financas-${todayISO}.json`,JSON.stringify({formato:'nosso-lugar-fin-2',gerado:new Date().toISOString(),perfil:FN.perfil,pacientes:FN.pac,sessoes:FN.ses,lancamentos:FN.lan,fixas:FN.fix,notas:FN.notas},null,1));
+  if(d.fact==='copia')return finCopia();
 });
 document.addEventListener('change',async e=>{const k=e.target.dataset&&e.target.dataset.fnota;if(k===undefined||!finDona())return;const cur=Object.assign({},(FN.notas[mes]||{}).feitas||{});if(e.target.checked)cur[k]=todayISO;else delete cur[k];FN.notas[mes]={feitas:cur};render();await finPut('notas',mes,{feitas:cur})});
 /* importar pacientes de planilha: o arquivo é lido só no navegador da sócia */
